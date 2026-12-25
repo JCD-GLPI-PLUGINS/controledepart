@@ -17,6 +17,8 @@ aucune dépendance ajoutée.
 | `inc/moteur.class.php` | **Toutes** les écritures de fiches, lots, tirages, départs. Un seul endroit décide d'un changement d'état |
 | `inc/decision.class.php` | La réponse à « ce PC peut-il partir ? ». Lecture seule, une seule règle pour tous les écrans |
 | `inc/code.class.php` | Reconnaissance des codes scannés, faux numéros, numéros internes, code-barres Code 128 |
+| `inc/passerelle.class.php` | **La seule classe que RP et Gestion appellent** : `peutPartir`, `avantSignature`, `enregistrerSortie`, `archiver`, `carte`, `enregistrerDepuisRapport`, `pourRapport` |
+| `inc/carte.class.php` | La carte posée dans leurs fenêtres, et l'enregistrement de ses réponses |
 | `inc/liste.class.php` | Listes de points, motifs, lecture des réponses |
 | `inc/config.class.php` | Réglages (`glpi_configs`, contexte `plugin:controledepart`), niveaux, exceptions |
 | `inc/responsable.class.php` | Qui est responsable, aujourd'hui |
@@ -28,7 +30,9 @@ aucune dépendance ajoutée.
 | `inc/bon.class.php` | Bons de livraison rattachés, comparaison du numéro de série et du texte d'un bon |
 | `inc/liaison.class.php`, `inc/correspondance.class.php` | Clés des outils reliés, techniciens de Socle |
 | `inc/ecran.class.php` | Prépare les données des pages. N'écrit jamais |
+| `inc/occupe.class.php` | `PluginControledepartOccupe` : le verrou n'a pas été obtenu en 10 secondes |
 | `front/action.php` | Toutes les actions, en POST, une par bouton |
+| `front/carte.php` | État de la carte (GET, ne change rien), `verifier`, `demander`, `sans_materiel` (POST), en JSON |
 | `public/js/controledepart.js` | Confort de saisie. Aucune règle : le serveur vérifie tout |
 
 La classe d'une fiche s'appelle `PluginControledepartPassage`, et sa table `…_passages` : GLPI déduit la classe du nom de la
@@ -78,5 +82,26 @@ bloque pas les PC déjà contrôlés.
 | Crochet du plugin | Quand | Contenu |
 |---|---|---|
 | `controledepart_ticket` | Après chaque action qui touche les PC d'un ticket, une fois la base validée | `['tickets_id' => 12]` |
+
+## Relier un autre plugin
+
+N'appeler que `PluginControledepartPasserelle`, après avoir vérifié que le plugin est actif et que `version()` convient. Ne jamais
+lire les tables. Un `PluginControledepartRefus` porte une phrase à montrer ; toute autre exception est une panne.
+
+```php
+$sujet = ['tickets_id' => 12, 'bons' => [['numero' => 'BL0001', 'surveys_id' => 5, 'entities_id' => 3, 'texte' => '…']]];
+
+$decision = PluginControledepartPasserelle::avantSignature($sujet, 'Signature du bon BL0001');   // avant d'écrire quoi que ce soit
+if (!$decision['autorise']) { /* montrer $decision['message'], ne rien enregistrer */ }
+
+PluginControledepartPasserelle::enregistrerSortie($sujet, ['source' => 'gestion', 'mode' => 'signature']); // la signature existe
+```
+
+| Règle | Détail |
+|---|---|
+| Une signature déjà donnée | Ne pas appeler `avantSignature` : appeler `enregistrerSortie`, qui accepte toujours |
+| Rapport et bon ensemble | Un seul `avantSignature` avec le ticket **et** les bons |
+| Bon signé seul | `'rapport' => false` : un PC du ticket qui est sur un autre bon ne l'arrête pas |
+| Moteur occupé | `enregistrerSortie` rend `plus_tard` à vrai : le départ est dans `reprises`, la tâche automatique le reprend |
 
 Voir aussi : [Données](donnees.md), [Tests](tests.md).

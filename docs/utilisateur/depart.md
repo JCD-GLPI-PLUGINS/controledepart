@@ -11,7 +11,21 @@ nav_order: 3
 Scanner son numéro dans **Gestion → Contrôle départ**. La première ligne de la fiche répond : il peut partir, ou non, et
 pourquoi.
 
-## Enregistrer le départ
+## Le client signe dans GLPI
+
+Avec RP ou Gestion, il n'y a rien de plus à faire : le départ s'enregistre **tout seul** quand le client signe le rapport
+d'intervention ou le bon de livraison.
+
+- PC pas encore validé : la signature est fermée, et la fenêtre dit pourquoi. Elle s'ouvre toute seule dès la validation, sans
+  perdre la saisie.
+- Rapport et bon ensemble : un seul contrôle, avant d'enregistrer l'un ou l'autre.
+- Signature déjà donnée hors ligne, ou départ par transporteur : **toujours accepté**. Le départ est noté « non contrôlé » et les
+  responsables sont prévenus.
+
+Ne font **pas** partir le PC : le rapport d'atelier, la fiche de prise en charge, le rapport hotline, un rapport sans signature du
+client.
+
+## Enregistrer le départ à la main
 
 **Enregistrer le départ** sur la fiche, puis choisir : remis au client ou livré par un technicien, ou remis à un
 transporteur. La fiche est alors terminée.
@@ -20,6 +34,10 @@ transporteur. La fiche est alors terminée.
 
 **Rattacher un bon de livraison** relie un bon à la fiche, ou à tous les PC du lot. Un PC peut en avoir plusieurs. Scanner
 ensuite le numéro du bon ouvre directement le PC ou le lot.
+
+Avec Gestion, le bon se rattache tout seul quand le numéro de série du PC est écrit dessus. Un numéro de série **différent** entre
+le bon et la fiche arrête le départ : vérifier l'étiquette, puis corriger, ou demander un départ forcé. Un bon sans numéro lisible
+est « non vérifiable » et n'arrête rien.
 
 ## La feuille « Bon à partir »
 

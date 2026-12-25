@@ -18,6 +18,11 @@ nav_order: 5
 | Un ticket « En attente » ne se résout plus tout seul | Un de ses PC n'est pas validé : le délai automatique de GLPI est arrêté pour ce ticket, et c'est écrit dans son historique |
 | Un client a été supprimé de GLPI | Ses PC passent au client choisi en remplacement. Sans remplacement, ils sont « à compléter », avec l'ancien nom sur la fiche |
 | Un PC est chez le mauvais client | **Corriger le client ou le modèle**, sur la fiche |
+| La carte n'apparaît pas dans RP ou Gestion | Leur version (**Réglages → Liaisons**), puis Ctrl+F5 dans le navigateur |
+| La signature reste fermée après la validation | Attendre 10 secondes, ou recharger. Un autre PC du même envoi attend peut-être : la carte le nomme |
+| « Contrôle départ est occupé » | Un autre enregistrement dure trop longtemps. Le départ est repris par la tâche automatique `relance`. Fréquent : regarder si elle tourne en mode CLI |
+| Un bon est « non vérifiable » | Aucun numéro de série lisible dans son PDF (image, polices spéciales). Il ne bloque pas pour cette raison |
+| La tâche de livraison ne se crée pas | Un PC du ticket n'est pas validé. Elle se crée à la dernière validation |
 | « Client à compléter » | L'outil relié a envoyé un client inconnu de GLPI : un responsable le choisit sur la page du lot ou de la fiche |
 
 ## Si le plugin tombe en panne

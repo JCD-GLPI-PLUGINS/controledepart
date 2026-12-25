@@ -39,6 +39,14 @@ Puis :
 
 Un point en **défaut** ? Le PC reste **En préparation**. Le corriger, puis **Refaire le contrôle** depuis sa fiche.
 
+## Dans le rapport d'atelier
+
+Avec le plugin RP, pas besoin d'ouvrir ce plugin pour un SAV : la même liste s'affiche dans le **rapport d'atelier**, pour chaque
+PC de la partie **Matériel**. **Génération du PDF** enregistre le contrôle et prévient les responsables. Le PDF imprime le
+résultat.
+
+La fenêtre du rapport d'intervention montre aussi la liste d'un PC pas encore contrôlé, avec **Demander la validation**.
+
 ## Les autres sorties
 
 - **Rendu en l'état** (devis refusé, non réparable) : liste courte, validée comme les autres.

@@ -42,6 +42,8 @@ php .github/ci/test_moteur.php /chemin/vers/glpi lots sav   # deux parties
 | `tickets2` | Fusion, corbeille, reprise par la tâche automatique, compteur du niveau 3, interface simplifiée |
 | `recherche` | Filtres (dont « sauf »), droits sur les refus, contenu et destinataires des rappels |
 | `bons` | Comparaison du numéro de série et du bon |
+| `facade` | Ce que RP et Gestion appellent : un ou plusieurs PC, un ou plusieurs bons, départ, archive |
+| `occupe` | Verrou pris par un autre : le départ est noté, puis repris une seule fois |
 
 ## Avant de livrer
 

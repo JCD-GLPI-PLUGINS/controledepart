@@ -17,12 +17,12 @@ Toutes les tables sont décrites dans `inc/schema.class.php`, avec le préfixe `
 | `listes`, `points`, `motifs` | Les réglages des listes et des motifs de refus |
 | `exceptions`, `remplacants` | Niveaux par client, remplaçants des responsables |
 | `sorties` | Les départs, autorisés ou non, annulés ou non |
-| `bons` | Les bons de livraison rattachés |
+| `bons` | Les bons de livraison rattachés. `auto` : rattaché par la lecture du PDF, et non à la main |
 | `tickets` | « Aucun matériel concerné » |
 | `numeros` | Compteur des numéros internes `G-000001` |
 | `liaisons`, `correspondances` | Clés (empreinte SHA-256 seulement), techniciens de Socle |
 | `envois`, `appels` | Envois déjà reçus, et nombre d'appels par minute |
-| `reprises` | Changements de ticket à refaire : la tâche automatique les reprend quand le moteur était occupé ou en panne |
+| `reprises` | Changements de ticket et départs à refaire : la tâche automatique les reprend quand le moteur était occupé ou en panne. `donnees` : le départ à reprendre, en JSON |
 | `averifiers` | Une **vue** : ce que montre la page « À vérifier » |
 
 ## Réglages
