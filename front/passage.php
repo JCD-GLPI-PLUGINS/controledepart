@@ -1,9 +1,11 @@
 <?php
 
+use Glpi\Exception\Http\AccessDeniedHttpException;
+
 /** Tous les contrôles : liste native. */
 
 if (!PluginControledepartPassage::canView()) {
-    Html::displayRightError();
+    throw new AccessDeniedHttpException();
 }
 Html::header(PluginControledepartPassage::getTypeName(2), '', 'management', PluginControledepartMenu::class, 'fiche');
 Search::show(PluginControledepartPassage::class);

@@ -86,7 +86,8 @@ class PluginControledepartAverifier extends CommonDBTM implements DefaultSearchR
             $own(7, 'type_appareil', __("Type d'appareil", 'controledepart'), 'specific', $list),
             $own(9, 'commande', __('Bon de commande', 'controledepart'), 'string'),
             $own(10, 'tickets_id', __('Ticket'), 'specific', ['searchtype' => ['equals', 'notequals', 'contains']]),
-            ['id' => 11, 'table' => 'glpi_users', 'field' => 'name', 'linkfield' => 'users_id_tech', 'name' => __('Technicien', 'controledepart'), 'datatype' => 'dropdown', 'massiveaction' => false],
+            ['id' => 11, 'table' => 'glpi_users', 'field' => 'name', 'linkfield' => 'users_id_tech', 'name' => __('Technicien', 'controledepart'), 'datatype' => 'dropdown',
+             'searchtype' => ['equals', 'notequals'], 'nodisplay' => true, 'massiveaction' => false],
             $own(15, 'date_demande', __('En attente depuis', 'controledepart'), 'datetime'),
             $own(27, 'tech_nom', __('Préparé par', 'controledepart'), 'string'),
             ['id' => 80, 'table' => 'glpi_entities', 'field' => 'completename', 'name' => Entity::getTypeName(1), 'datatype' => 'dropdown', 'massiveaction' => false],
@@ -94,8 +95,35 @@ class PluginControledepartAverifier extends CommonDBTM implements DefaultSearchR
         ];
     }
 
+    /**
+     * Filtres « Technicien » et « Type d'appareil » : vrais dès qu'un des PC du lot répond (appelé par le crochet addWhere).
+     */
+    public static function condition(int $option, string $searchtype, string $value): string
+    {
+        global $DB;
+
+        $field = [7 => 'type_appareil', 11 => 'users_id_tech'][$option] ?? null;
+        if ($field === null || !in_array($searchtype, ['equals', 'notequals'], true)) {
+            return '';
+        }
+        if ($field === 'users_id_tech') {
+            $value = (string) (int) ($value === 'myself' ? Session::getLoginUserID() : $value);
+        }
+        $view  = self::getTable();
+        $table = PluginControledepartPassage::getTable();
+        return ($searchtype === 'notequals' ? 'NOT ' : '') . "EXISTS (SELECT 1 FROM `$table` AS `pc`
+            WHERE `pc`.`statut` = 'a_verifier' AND `pc`.`niveau_applique` >= 3 AND `pc`.`$field` = " . $DB->quote($value) . "
+              AND (`pc`.`id` = `$view`.`id` OR (`$view`.`plugin_controledepart_lots_id` > 0
+                   AND `pc`.`plugin_controledepart_lots_id` = `$view`.`plugin_controledepart_lots_id`)))";
+    }
+
     public static function getSpecificValueToDisplay($field, $values, array $options = [])
     {
+        if ($field === 'type_appareil') {
+            $types = PluginControledepartListe::types();
+            $value = (string) (is_array($values) ? ($values[$field] ?? '') : $values);
+            return htmlescape(implode(', ', array_map(static fn(string $t): string => $types[$t] ?? $t, explode(',', $value))));
+        }
         if ($field !== 'name' || !is_array($values)) {
             return PluginControledepartPassage::getSpecificValueToDisplay($field, $values, $options);
         }

@@ -52,6 +52,8 @@ class PluginControledepartSuivi extends CommonGLPI
         $where = [["$table.date_creation" => ['>=', $since]]] + getEntitiesRestrictCriteria($table);
         $date  = ['link' => 'AND', 'field' => 121, 'searchtype' => 'morethan', 'value' => "-{$days}DAY"];
         $flag  = static fn(int $field, $value, string $type = 'equals'): array => ['link' => 'AND', 'field' => $field, 'searchtype' => $type, 'value' => $value];
+        // La liste des PC refusés donne les noms : elle est aux responsables. Les autres ont le nombre.
+        $boss  = PluginControledepartResponsable::est();
 
         $cards = [[
             'nom'    => __('En attente maintenant', 'controledepart'),
@@ -62,14 +64,14 @@ class PluginControledepartSuivi extends CommonGLPI
         ]];
         foreach ([
             [__('Contrôlés', 'controledepart'), 'ti-list-check', ['NOT' => ['date_controle' => null]], [$flag(14, 'NULL', 'notcontains')], __('Au moins un contrôle terminé.', 'controledepart')],
-            [__('Refusés au moins une fois', 'controledepart'), 'ti-circle-x', ['nb_refus' => ['>', 0]], [$flag(17, '>0', 'contains')], ''],
+            [__('Refusés au moins une fois', 'controledepart'), 'ti-circle-x', ['nb_refus' => ['>', 0]], $boss ? [$flag(17, '>0', 'contains')] : null, ''],
             [__('Auto-validés', 'controledepart'), 'ti-user-check', ['auto_valide' => 1], [$flag(21, 1)], __('Validés par le responsable qui les a préparés.', 'controledepart')],
             [__('Départs forcés', 'controledepart'), 'ti-alert-triangle', ['est_force' => 1], [$flag(22, 1)], ''],
             [__('Auraient été bloqués', 'controledepart'), 'ti-lock-question', ['aurait_bloque' => 1], [$flag(23, 1)], __('Partis ou résolus sans validation au niveau 3. Au niveau 4, ils auraient été arrêtés.', 'controledepart')],
             [__('Départs non contrôlés', 'controledepart'), 'ti-alert-octagon', ['depart_non_controle' => 1], [$flag(24, 1)], __('Partis sans validation au niveau 4 : signature hors ligne, colis déjà remis…', 'controledepart')],
         ] as [$name, $icon, $criteria, $search, $help]) {
             $cards[] = ['nom' => $name, 'icone' => $icon, 'nombre' => countElementsInTable($table, [$criteria, ...array_values(array_filter([$where]))]),
-                        'lien' => self::lien(PluginControledepartPassage::class, [$date, ...$search]), 'bulle' => $help];
+                        'lien' => $search === null ? '' : self::lien(PluginControledepartPassage::class, [$date, ...$search]), 'bulle' => $help];
         }
 
         // Temps d'attente d'un responsable, sans les PC validés par la personne qui les a préparés.
@@ -91,9 +93,13 @@ class PluginControledepartSuivi extends CommonGLPI
             'ORDER'      => ['nombre DESC', 'r.libelle'],
             'LIMIT'      => 10,
         ]), false);
+        foreach ($faults as &$fault) {
+            $fault['lien'] = $boss ? self::lien(PluginControledepartPassage::class, [$date, $flag(29, '^' . $fault['libelle'] . '$', 'contains')]) : '';
+        }
+        unset($fault);
 
         $people = [];
-        if (PluginControledepartResponsable::est()) {
+        if ($boss) {
             foreach ($DB->request([
                 'SELECT'  => ['users_id_tech', new \Glpi\DBAL\QueryExpression('COUNT(*)', 'total'), new \Glpi\DBAL\QueryExpression('SUM(`nb_refus` > 0)', 'refuses')],
                 'FROM'    => $table,
@@ -113,9 +119,10 @@ class PluginControledepartSuivi extends CommonGLPI
             'periodes'    => self::PERIODES,
             'cartes'      => $cards,
             'delai'       => $delay === null ? '' : Html::timestampToString((int) round((float) $delay / 60) * 60, false),
+            'delai_lien'  => $delay === null ? '' : self::lien(PluginControledepartPassage::class, [$date, $flag(13, 'NULL', 'notcontains'), $flag(21, 0), $flag(22, 0)]),
             'defauts'     => $faults,
             'techniciens' => $people,
-            'responsable' => PluginControledepartResponsable::est(),
+            'responsable' => $boss,
         ];
     }
 }

@@ -96,6 +96,8 @@ class PluginControledepartNotificationTargetPassage extends NotificationTarget
         $clients = array_values(array_unique(array_map(PluginControledepartPassage::client(...), $rows)));
         $people  = array_values(array_unique(array_filter(array_column($rows, 'tech_nom'))));
         $many    = static fn(array $list): string => count($list) > 3 ? implode(', ', array_slice($list, 0, 3)) . ', …' : implode(', ', $list);
+        // GLPI garde comme du HTML une valeur qui y ressemble : un modèle tapé ne doit jamais devenir un lien dans un mail.
+        $plain   = static fn($text): string => str_replace(['<', '>'], ['‹', '›'], (string) $text);
 
         // Rappel de plusieurs demandes : la liste « À vérifier ». Sinon, la bonne page directement.
         $path = match (true) {
@@ -105,24 +107,25 @@ class PluginControledepartNotificationTargetPassage extends NotificationTarget
             default            => '/front/averifier.php',
         };
         $this->data['##depart.action##']     = $this->getEvents()[$event] ?? $event;
-        $this->data['##depart.objet##']      = $lot !== null
+        $this->data['##depart.objet##']      = $plain($lot !== null
             ? sprintf(__('%1$s, %2$d PC', 'controledepart'), $lot['name'], count($rows))
-            : (count($rows) === 1 ? trim($rows[0]['code'] . ' ' . $rows[0]['modele']) : sprintf(__('%d PC', 'controledepart'), count($rows)));
-        $this->data['##depart.client##']     = $many($clients);
-        $this->data['##depart.technicien##'] = $many($people);
-        $this->data['##depart.date##']       = Html::convDateTime((string) ($rows[0]['date_demande'] ?? $rows[0]['date_mod']));
+            : (count($rows) === 1 ? trim($rows[0]['code'] . ' ' . $rows[0]['modele']) : sprintf(__('%d PC', 'controledepart'), count($rows))));
+        $this->data['##depart.client##']     = $plain($many($clients));
+        $this->data['##depart.technicien##'] = $plain($many($people));
+        $this->data['##depart.date##']       = Html::convDateTime(min(array_map(static fn(array $r): string => (string) ($r['date_demande'] ?? $r['date_mod']), $rows)));
         $this->data['##depart.nombre##']     = (string) count($rows);
-        $this->data['##depart.auteur##']     = (string) ($options['auteur'] ?? '');
-        $this->data['##depart.motif##']      = (string) ($options['motif'] ?? '');
-        $this->data['##depart.precision##']  = (string) ($options['precision'] ?? '');
+        $this->data['##depart.auteur##']     = $plain($options['auteur'] ?? '');
+        $this->data['##depart.motif##']      = $plain($options['motif'] ?? '');
+        $this->data['##depart.precision##']  = $plain($options['precision'] ?? '');
+        $this->data['##depart.defaut##']     = $plain($options['defaut'] ?? $rows[0]['code']);
         $this->data['##depart.url##']        = PluginControledepartConfig::fullUrl($path);
         foreach (array_slice($rows, 0, 50) as $row) {
             $this->data['pcs'][] = [
-                '##pc.numero##'     => (string) $row['code'],
-                '##pc.modele##'     => trim($row['marque'] . ' ' . $row['modele']),
-                '##pc.client##'     => PluginControledepartPassage::client($row),
-                '##pc.technicien##' => (string) $row['tech_nom'],
-                '##pc.commande##'   => (string) $row['commande'],
+                '##pc.numero##'     => $plain($row['code']),
+                '##pc.modele##'     => $plain(trim($row['marque'] . ' ' . $row['modele'])),
+                '##pc.client##'     => $plain(PluginControledepartPassage::client($row)),
+                '##pc.technicien##' => $plain($row['tech_nom']),
+                '##pc.commande##'   => $plain($row['commande']),
                 '##pc.ticket##'     => (int) $row['tickets_id'] > 0 ? (string) $row['tickets_id'] : '',
                 '##pc.etat##'       => PluginControledepartPassage::statuts()[$row['statut']] ?? (string) $row['statut'],
                 '##pc.url##'        => PluginControledepartConfig::fullUrl('/front/passage.form.php?id=' . $row['id']),
@@ -147,6 +150,7 @@ class PluginControledepartNotificationTargetPassage extends NotificationTarget
             'depart.auteur'     => __('Personne qui a agi', 'controledepart'),
             'depart.motif'      => __('Motif', 'controledepart'),
             'depart.precision'  => __('Précision', 'controledepart'),
+            'depart.defaut'     => __('PC en défaut (refus)', 'controledepart'),
             'depart.url'        => __('Adresse de la page', 'controledepart'),
             'pc.numero'         => __('Numéro de série', 'controledepart'),
             'pc.modele'         => __('Marque et modèle', 'controledepart'),
@@ -182,8 +186,8 @@ class PluginControledepartNotificationTargetPassage extends NotificationTarget
                 . $m::rows([['Client', '##depart.client##'], ['Préparé par', '##depart.technicien##'], ['Demandé le', '##depart.date##'], ['Nombre de PC', '##depart.nombre##']])
                 . $list . $m::button('Ouvrir', '##depart.url##')],
             'refus' => ['Refus', 'Contrôle départ : refusé, ##depart.objet##', 'PC refusé',
-                $m::p('Le PC est à corriger, puis à recontrôler.')
-                . $m::rows([['Motif', '##depart.motif##'], ['Précision', '##depart.precision##'], ['Refusé par', '##depart.auteur##'], ['Client', '##depart.client##']])
+                $m::p('Corriger le PC en défaut, puis refaire le contrôle de tous les PC ci-dessous.')
+                . $m::rows([['PC en défaut', '##depart.defaut##'], ['Motif', '##depart.motif##'], ['Précision', '##depart.precision##'], ['Refusé par', '##depart.auteur##'], ['Client', '##depart.client##']])
                 . $list . $m::button('Ouvrir la fiche', '##depart.url##')],
             'relance' => ['Rappel', 'Contrôle départ : ##depart.nombre## PC en attente', 'PC toujours en attente',
                 $m::p('Ces PC attendent un responsable.')

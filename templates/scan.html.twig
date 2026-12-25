@@ -1,5 +1,6 @@
 {# Champ de scan au-dessus de « À vérifier » : ouvre directement la fiche ou le lot. #}
 {% import '@controledepart/macros.html.twig' as cd %}
+{% if manque %}{{ cd.alerte('danger', 'ti-alert-circle', __('Aucun responsable actif : plus personne ne peut valider un PC. Demander à un administrateur d\'en choisir dans la configuration de Contrôle départ.', 'controledepart')) }}{% endif %}
 <div class="card mb-3" data-cd>
    <div class="card-body">
       <form method="get" action="{{ web }}/front/averifier.php" class="d-flex flex-wrap align-items-end gap-2">

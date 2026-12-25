@@ -22,6 +22,12 @@ class PluginControledepartResponsable
         return $users_id > 0 && in_array($users_id, self::liste(), true);
     }
 
+    /** Un niveau demande une validation, et plus personne ne peut la donner : compte désactivé, groupe vidé. */
+    public static function manque(): bool
+    {
+        return max(PluginControledepartConfig::highestLevel()) >= 3 && self::liste() === [];
+    }
+
     /** @return array<int,string> utilisateur => date de fin (incluse) */
     public static function remplacants(): array
     {
@@ -93,6 +99,39 @@ class PluginControledepartResponsable
     {
         if (!self::est()) {
             throw new PluginControledepartRefus(__('Seul un responsable peut faire cette action. Les responsables sont choisis dans la configuration de Contrôle départ.', 'controledepart'));
+        }
+    }
+
+    /** Réglages qui citent un groupe : une fois celui-ci supprimé, son remplaçant prend sa place. @return int[] */
+    private static function sansGroupe(string $reglage, Group $group): array
+    {
+        $groups = PluginControledepartConfig::getList($reglage);
+        if (!in_array($group->getID(), $groups, true)) {
+            return $groups;
+        }
+        $new = (int) ($group->input['_replace_by'] ?? 0);
+        return array_values(array_unique(array_diff([...$groups, ...($new > 0 ? [$new] : [])], [$group->getID()])));
+    }
+
+    /** Supprimer le groupe des derniers responsables bloquerait tous les départs du niveau 4 sans prévenir personne. */
+    public static function avantPurgeGroupe(Group $group): void
+    {
+        if (max(PluginControledepartConfig::highestLevel()) < 3 || !in_array($group->getID(), PluginControledepartConfig::getList('groupes'), true)
+            || self::manque() || self::simuler(self::sansGroupe('groupes', $group), self::remplacants()) !== []) {
+            return;
+        }
+        Session::addMessageAfterRedirect(
+            htmlescape(__('Ce groupe est celui des responsables de Contrôle départ : sans lui, plus personne ne peut valider un PC. Choisir d\'abord un autre groupe dans la configuration de Contrôle départ.', 'controledepart')),
+            true,
+            ERROR
+        );
+        $group->input = false;
+    }
+
+    public static function apresPurgeGroupe(Group $group): void
+    {
+        foreach (['groupes', 'tickets_groupes'] as $reglage) {
+            PluginControledepartConfig::set([$reglage => json_encode(self::sansGroupe($reglage, $group))]);
         }
     }
 

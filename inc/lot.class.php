@@ -60,6 +60,7 @@ class PluginControledepartLot extends CommonDBTM implements DefaultSearchRequest
         return false;
     }
 
+    /** Muet : à la suppression d'un client, GLPI passe ici pour chaque lot et le plugin s'en occupe juste après. */
     public function prepareInputForUpdate($input)
     {
         return false;

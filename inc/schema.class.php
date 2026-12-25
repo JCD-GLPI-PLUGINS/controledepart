@@ -311,6 +311,14 @@ class PluginControledepartSchema
                 PRIMARY KEY (`id`),
                 UNIQUE KEY `tickets_id` (`tickets_id`)",
 
+            // Changements de ticket que le plugin n'a pas pu suivre : repris par la tâche automatique.
+            'reprises' => "$id,
+                `action` {$text(12)},
+                `tickets_id` $fk,
+                `cible` $fk,
+                `date_creation` $date,
+                PRIMARY KEY (`id`)",
+
             // Numéros internes G-000001, G-000002… : le compteur est la clé elle-même.
             'numeros' => "$id,
                 `date_creation` $date,
@@ -346,7 +354,7 @@ class PluginControledepartSchema
 
     /**
      * « À vérifier » : une ligne par demande, soit un PC seul, soit un lot. Une vue : la liste, ses filtres et ses
-     * exports restent ceux de GLPI.
+     * exports restent ceux de GLPI. Pour un lot mélangé, chaque colonne réunit les valeurs de tous ses PC.
      */
     private static function installViews(): void
     {
@@ -361,11 +369,11 @@ class PluginControledepartSchema
                    f.`plugin_controledepart_lots_id` AS `plugin_controledepart_lots_id`,
                    COUNT(*) AS `nb`,
                    MIN(f.`origine`) AS `origine`,
-                   MIN(f.`type_appareil`) AS `type_appareil`,
-                   MIN(f.`marque`) AS `marque`,
-                   MIN(f.`modele`) AS `modele`,
+                   GROUP_CONCAT(DISTINCT f.`type_appareil` ORDER BY f.`type_appareil` SEPARATOR ',') AS `type_appareil`,
+                   GROUP_CONCAT(DISTINCT NULLIF(f.`marque`, '') ORDER BY f.`marque` SEPARATOR ', ') AS `marque`,
+                   GROUP_CONCAT(DISTINCT NULLIF(f.`modele`, '') ORDER BY f.`modele` SEPARATOR ', ') AS `modele`,
                    MIN(f.`users_id_tech`) AS `users_id_tech`,
-                   MIN(f.`tech_nom`) AS `tech_nom`,
+                   GROUP_CONCAT(DISTINCT NULLIF(f.`tech_nom`, '') ORDER BY f.`tech_nom` SEPARATOR ', ') AS `tech_nom`,
                    MIN(f.`tickets_id`) AS `tickets_id`,
                    MIN(f.`commande`) AS `commande`,
                    MIN(f.`client_connu`) AS `client_connu`,

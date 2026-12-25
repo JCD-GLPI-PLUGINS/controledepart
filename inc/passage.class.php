@@ -90,7 +90,10 @@ class PluginControledepartPassage extends CommonDBTM implements DefaultSearchReq
 
     public function prepareInputForUpdate($input)
     {
-        Session::addMessageAfterRedirect(htmlescape(__('Une fiche se modifie avec ses propres boutons, pas autrement.', 'controledepart')), false, ERROR);
+        // Suppression d'un client : GLPI passe ici pour chaque fiche, le plugin s'en occupe juste après.
+        if (empty($input['_skip_locks'])) {
+            Session::addMessageAfterRedirect(htmlescape(__('Une fiche se modifie avec ses propres boutons, pas autrement.', 'controledepart')), false, ERROR);
+        }
         return false;
     }
 
@@ -220,7 +223,8 @@ class PluginControledepartPassage extends CommonDBTM implements DefaultSearchReq
     }
 
     /**
-     * Matériel de GLPI qui porte ce numéro de série. Rien si plusieurs le portent : aucun n'est choisi au hasard.
+     * Matériel de GLPI qui porte ce numéro de série. Rien si plusieurs le portent : aucun n'est choisi au hasard. Rien non
+     * plus si la personne connectée n'a pas le droit de le voir : il est peut-être à un autre client.
      *
      * @return array{itemtype:string,items_id:int,marque:string,modele:string,type:string}|null
      */
@@ -241,6 +245,9 @@ class PluginControledepartPassage extends CommonDBTM implements DefaultSearchReq
                 return null;
             }
             $row  = $rows->current();
+            if ((int) Session::getLoginUserID() > 0 && !(new $itemtype())->can((int) $row['id'], READ)) {
+                return null;
+            }
             $base = strtolower($itemtype);
             $name = static fn(string $t, int $id): string => $id > 0
                 ? (string) ($DB->request(['SELECT' => 'name', 'FROM' => $t, 'WHERE' => ['id' => $id]])->current()['name'] ?? '')
@@ -295,8 +302,21 @@ class PluginControledepartPassage extends CommonDBTM implements DefaultSearchReq
         $own   = static fn(int $id, string $field, string $name, string $type, array $more = []): array
             => $more + ['id' => $id, 'table' => $table, 'field' => $field, 'name' => $name, 'datatype' => $type, 'massiveaction' => false];
         $list  = ['searchtype' => ['equals', 'notequals']];
+        $pre   = PluginControledepartSchema::PREFIX;
+        // Refus et défauts : avec la colonne « Technicien », ils compareraient les personnes. Pour les responsables seulement.
+        $boss  = !PluginControledepartResponsable::est() ? [] : [
+            $own(17, 'nb_refus', __('Nombre de refus', 'controledepart'), 'number'),
+            $own(18, 'refus_motif', __('Motif du refus', 'controledepart'), 'string'),
+            ['id' => 29, 'table' => $pre . 'reponses', 'field' => 'libelle', 'name' => __('Défaut relevé', 'controledepart'), 'datatype' => 'string', 'forcegroupby' => true,
+             'usehaving' => false, 'massiveaction' => false, 'joinparams' => [
+                 'jointype'   => 'child',
+                 'linkfield'  => 'controles_id',
+                 'condition'  => ['NEWTABLE.reponse' => 'defaut'],
+                 'beforejoin' => ['table' => $pre . 'controles', 'joinparams' => ['jointype' => 'child', 'linkfield' => 'fiches_id']],
+             ]],
+        ];
 
-        return [
+        return array_merge([
             ['id' => 'common', 'name' => self::getTypeName(1)],
             $own(1, 'name', __('Numéro de série', 'controledepart'), 'itemlink'),
             $own(2, 'id', __('ID'), 'number'),
@@ -314,8 +334,6 @@ class PluginControledepartPassage extends CommonDBTM implements DefaultSearchReq
             $own(14, 'date_controle', __('Contrôlé le', 'controledepart'), 'datetime'),
             $own(15, 'date_demande', __('Demandé le', 'controledepart'), 'datetime'),
             $own(16, 'date_sortie', __('Parti le', 'controledepart'), 'datetime'),
-            $own(17, 'nb_refus', __('Nombre de refus', 'controledepart'), 'number'),
-            $own(18, 'refus_motif', __('Motif du refus', 'controledepart'), 'string'),
             $own(19, 'date_mod', __('Last update'), 'datetime'),
             $own(20, 'client_connu', __('Client connu', 'controledepart'), 'bool'),
             $own(21, 'auto_valide', __('Auto-validé', 'controledepart'), 'bool'),
@@ -330,7 +348,7 @@ class PluginControledepartPassage extends CommonDBTM implements DefaultSearchReq
             $own(121, 'date_creation', __('Creation date'), 'datetime'),
             ['id' => 80, 'table' => 'glpi_entities', 'field' => 'completename', 'name' => Entity::getTypeName(1), 'datatype' => 'dropdown', 'massiveaction' => false],
             $own(82, 'entities_id', __('Client', 'controledepart'), 'specific', ['nosearch' => true, 'nosort' => true, 'additionalfields' => ['client_connu', 'client_code', 'client_nom']]),
-        ];
+        ], $boss);
     }
 
     public static function getSpecificValueToDisplay($field, $values, array $options = [])

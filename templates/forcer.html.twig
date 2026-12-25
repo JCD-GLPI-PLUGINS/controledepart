@@ -1,7 +1,14 @@
-{# Départ forcé. Variables : cle, champs, forcages, web #}
-{% embed '@controledepart/modale.html.twig' with {'titre': __('Forcer le départ', 'controledepart'), 'action': 'forcer', 'bouton': __('Forcer le départ', 'controledepart'), 'icone': 'ti-alert-triangle', 'couleur': 'warning'} %}
+{# Départ forcé. Variables : cle, champs, forcages, web. `inconnu` : PC sans fiche, elle est créée en même temps. #}
+{% embed '@controledepart/modale.html.twig' with {'titre': inconnu|default(false) ? __('Créer la fiche et forcer le départ', 'controledepart') : __('Forcer le départ', 'controledepart'), 'action': inconnu|default(false) ? 'creer_forcer' : 'forcer', 'bouton': __('Forcer le départ', 'controledepart'), 'icone': 'ti-alert-triangle', 'couleur': 'warning'} %}
    {% block corps %}
       <p>{{ __('Départ sans validation. Les autres responsables sont prévenus.', 'controledepart') }}</p>
+      {% if inconnu|default(false) %}
+         <label class="form-label required" for="cd_{{ cle }}_type">{{ __("Type d'appareil", 'controledepart') }}</label>
+         <select class="form-select mb-3" id="cd_{{ cle }}_type" name="type_appareil" required>
+            <option value="">{{ __('Choisir', 'controledepart') }}</option>
+            {% for valeur, nom in types %}<option value="{{ valeur }}" {{ pc.type == valeur ? 'selected' }}>{{ nom }}</option>{% endfor %}
+         </select>
+      {% endif %}
       <div class="form-label required">{{ __('Motif', 'controledepart') }}</div>
       <div class="mb-3">
          {% for motif in forcages %}<label class="form-check"><input class="form-check-input" type="radio" name="motif" value="{{ motif }}" required><span class="form-check-label">{{ motif }}</span></label>{% endfor %}

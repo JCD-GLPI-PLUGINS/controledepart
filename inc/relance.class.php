@@ -31,33 +31,58 @@ class PluginControledepartRelance extends CommonGLPI
         global $DB;
 
         $hours = max(1, (int) PluginControledepartConfig::get('relance_heures'));
+        PluginControledepartMoteur::reprendreTickets();
         PluginControledepartMoteur::envoyerDemandesOubliees(date('Y-m-d H:i:s', time() - $hours * HOUR_TIMESTAMP));
         $DB->delete(PluginControledepartSchema::PREFIX . 'appels', ['minute' => ['<', intdiv(time(), 60) - 60]]);
 
         if (!PluginControledepartConfig::get('relance_active')) {
             return 0;
         }
-        $ids = self::enRetard($hours);
-        if ($ids === []) {
-            return 0;
+        $groups = self::aRappeler($hours);
+        foreach ($groups as $ids) {
+            PluginControledepartNotificationTargetPassage::envoyer('relance', $ids);
+            PluginControledepartMoteur::marquerRelance($ids);
+            $task->addVolume(count($ids));
         }
-        // Un nouveau rappel réunit tout ce qui attend, déjà rappelé ou non : jamais un mail par PC.
-        PluginControledepartNotificationTargetPassage::envoyer('relance', $ids);
-        PluginControledepartMoteur::marquerRelance($ids);
-        $task->addVolume(count($ids));
-        return 1;
+        return $groups === [] ? 0 : 1;
     }
 
     /**
-     * PC demandés, ou rappelés, depuis plus de X heures ouvrées.
+     * Rappels à envoyer : dès qu'un PC a trop attendu, tout ce qui attend chez les mêmes responsables part dans le même
+     * mail. Des responsables qui n'ont pas les mêmes clients reçoivent chacun le leur, sans le nom des autres clients.
      *
-     * @return int[]
+     * @return array<int,int[]> fiches de chaque mail
      */
-    public static function enRetard(int $hours): array
+    public static function aRappeler(int $hours): array
+    {
+        $groups = [];
+        $late   = [];
+        $keys   = [];
+        $sees   = [];
+        foreach (PluginControledepartResponsable::liste() as $users_id) {
+            $sees[$users_id] = array_flip(Profile_User::getUserEntities($users_id, true));
+        }
+        foreach (self::enAttente($hours) as $row) {
+            $entity = $row['entities_id'];
+            $keys[$entity] ??= implode(',', array_keys(array_filter($sees, static fn(array $list): bool => isset($list[$entity])))) ?: 'e' . $entity;
+            $groups[$keys[$entity]][] = $row['id'];
+            if ($row['retard']) {
+                $late[$keys[$entity]] = true;
+            }
+        }
+        return array_values(array_intersect_key($groups, $late));
+    }
+
+    /**
+     * PC demandés, avec ceux qui attendent, ou ont été rappelés, depuis plus de X heures ouvrées.
+     *
+     * @return array<int,array{id:int,entities_id:int,retard:bool}>
+     */
+    private static function enAttente(int $hours): array
     {
         global $DB;
 
-        $ids       = [];
+        $rows      = [];
         $calendars = [];
         $now       = date('Y-m-d H:i:s');
         foreach ($DB->request([
@@ -76,10 +101,8 @@ class PluginControledepartRelance extends CommonGLPI
             } else {
                 $late = strtotime($now) - strtotime($since) >= $hours * HOUR_TIMESTAMP;
             }
-            if ($late) {
-                $ids[] = (int) $row['id'];
-            }
+            $rows[] = ['id' => (int) $row['id'], 'entities_id' => $entity, 'retard' => $late];
         }
-        return $ids;
+        return $rows;
     }
 }

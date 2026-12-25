@@ -1,9 +1,11 @@
 <?php
 
+use Glpi\Exception\Http\AccessDeniedHttpException;
+
 /** Lots : liste native. */
 
 if (!PluginControledepartLot::canView()) {
-    Html::displayRightError();
+    throw new AccessDeniedHttpException();
 }
 Html::header(PluginControledepartLot::getTypeName(2), '', 'management', PluginControledepartMenu::class, 'lot');
 Search::show(PluginControledepartLot::class);

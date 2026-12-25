@@ -252,14 +252,14 @@ class PluginControledepartListe
             }
             $key = mb_strtoupper($label, 'UTF-8');
             if (isset($seen[$key])) {
-                return [sprintf(__('Le point « %s » est deux fois dans la liste.', 'controledepart'), $label)];
+                return [sprintf(__('Le point « %s » est deux fois dans la liste. En retirer un.', 'controledepart'), $label)];
             }
             $seen[$key] = true;
             $lines[]    = ['id' => (int) ($line['id'] ?? 0), 'libelle' => $label, 'obligatoire' => empty($line['obligatoire']) ? 0 : 1,
                            'is_active' => empty($line['is_active']) ? 0 : 1, 'ordre' => (int) ($line['rang'] ?? 0)];
         }
         if (count($lines) > self::MAX_POINTS) {
-            return [sprintf(__('%d points au plus par liste.', 'controledepart'), self::MAX_POINTS)];
+            return [sprintf(__('%d points au plus par liste. En retirer avant d\'enregistrer.', 'controledepart'), self::MAX_POINTS)];
         }
         if (array_filter($lines, static fn(array $l): bool => $l['is_active'] === 1) === []) {
             return [__('Garder au moins un point actif dans la liste.', 'controledepart')];
@@ -298,7 +298,7 @@ class PluginControledepartListe
             return __("Choisir un usage et un type d'appareil.", 'controledepart');
         }
         if (countElementsInTable(self::table('listes'), ['usage_liste' => $usage, 'type_appareil' => $type]) > 0) {
-            return __('Cette liste existe déjà.', 'controledepart');
+            return __('Cette liste existe déjà. La modifier plus haut dans la page.', 'controledepart');
         }
         $now    = date('Y-m-d H:i:s');
         $points = self::points($usage, $type);

@@ -91,10 +91,11 @@ class PluginControledepartCode
      * Que désigne ce code ? Recherche exacte. Plusieurs réponses possibles : « ambigu », jamais un choix à la place de
      * la personne.
      *
+     * @param bool $mes_clients ne chercher que chez les clients visibles de la personne connectée
      * @return array{code:string,type:string,fiches:int[],ambigu:bool} type : numero_serie, numero_interne, commande, bl
      *         ou inconnu
      */
-    public static function reconnaitre($brut): array
+    public static function reconnaitre($brut, bool $mes_clients = false): array
     {
         global $DB;
 
@@ -104,6 +105,7 @@ class PluginControledepartCode
             return $result;
         }
         $table = PluginControledepartPassage::getTable();
+        $scope = static fn(string $t): array => $mes_clients ? getEntitiesRestrictCriteria($t) : [];
         $found = [];
 
         foreach (self::candidats($code) as $candidate) {
@@ -111,7 +113,7 @@ class PluginControledepartCode
             $row = $DB->request([
                 'SELECT' => ['id', 'numero_interne'],
                 'FROM'   => $table,
-                'WHERE'  => ['code' => $candidate],
+                'WHERE'  => ['code' => $candidate] + $scope($table),
                 'ORDER'  => [new \Glpi\DBAL\QueryExpression('(`code_actif` IS NULL) ASC'), 'id DESC'],
                 'LIMIT'  => 1,
             ])->current();
@@ -121,23 +123,27 @@ class PluginControledepartCode
             }
         }
 
+        // Bon de commande : les PC de son lot. Un PC sorti du lot part à part, il n'y est plus.
         $order = self::commande($brut);
         $lots  = [];
         $list  = [];
-        foreach ($DB->request([
-            'SELECT' => ['id', 'plugin_controledepart_lots_id', 'entities_id', 'client_connu'],
-            'FROM'   => $table,
-            'WHERE'  => ['commande' => $order],
-            'ORDER'  => 'id',
-        ]) as $row) {
-            $lots[$row['client_connu'] ? (int) $row['entities_id'] : -1] = true;
-            $list[] = (int) $row['id'];
+        if ($order !== '') {
+            $lotTable = PluginControledepartLot::getTable();
+            foreach ($DB->request(['SELECT' => 'id', 'FROM' => $lotTable, 'WHERE' => ['commande' => $order, 'genre' => 'neuf'] + $scope($lotTable), 'ORDER' => 'id']) as $row) {
+                $lots[] = (int) $row['id'];
+            }
+            foreach ($DB->request(['SELECT' => 'id', 'FROM' => $table, 'WHERE' => ($lots !== [] ? ['plugin_controledepart_lots_id' => $lots] : ['commande' => $order]) + $scope($table), 'ORDER' => 'id']) as $row) {
+                $list[] = (int) $row['id'];
+            }
         }
-        if ($order !== '' && $list !== []) {
+        if ($list !== []) {
             $found['commande'] = $list;
         }
 
         $list = PluginControledepartBon::fichesDuBon($brut);
+        if ($list !== [] && $mes_clients) {
+            $list = array_map('intval', array_column(iterator_to_array($DB->request(['SELECT' => 'id', 'FROM' => $table, 'WHERE' => ['id' => $list] + $scope($table), 'ORDER' => 'id']), false), 'id'));
+        }
         if ($list !== []) {
             $found['bl'] = $list;
         }

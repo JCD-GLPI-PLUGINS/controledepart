@@ -1,6 +1,7 @@
 <?php
 
 use Glpi\Application\View\TemplateRenderer;
+use Glpi\Exception\Http\AccessDeniedHttpException;
 
 /**
  * Avec un identifiant : la fiche d'un PC. Sans : « Nouveau contrôle », ou contrôle refait (`refaire`).
@@ -10,7 +11,7 @@ use Glpi\Application\View\TemplateRenderer;
 $error = '';
 if (isset($_POST['controler'])) {
     if (!PluginControledepartPassage::canCreate()) {
-        Html::displayRightError();
+        throw new AccessDeniedHttpException();
     }
     try {
         // Mêmes vérifications qu'à l'affichage : ticket visible, client accessible, fiche en cours.
@@ -21,7 +22,7 @@ if (isset($_POST['controler'])) {
         $pc     = $screen['pc'];
         $values = array_intersect_key($_POST, array_flip(['type_appareil', 'type_sortie', 'pc_ouvert', 'marque', 'modele', 'reponses', 'collegue']));
         if ($pc['fiche'] !== null && !$pc['conversion']) {
-            $values += ['fiches_id' => (int) $pc['fiche']['id']];
+            $values += ['fiches_id' => (int) $pc['fiche']['id']] + $pc['complements'];
         } else {
             $values += ['code' => $pc['conversion'] ? $pc['code'] : $screen['v']['code'], 'sans_numero' => $screen['v']['sans_numero'], 'origine' => $pc['origine'],
                         'tickets_id' => $pc['tickets_id'], 'entities_id' => $pc['entities_id'], 'commande' => $pc['commande'], 'quantite' => $screen['v']['quantite']];
@@ -63,9 +64,10 @@ if ($id > 0 && $error === '') {
 }
 
 if (!PluginControledepartPassage::canCreate()) {
-    Html::displayRightError();
+    throw new AccessDeniedHttpException();
 }
-$input = $_POST !== [] ? $_POST : $_GET;
+// Aucune réponse ne vient de l'adresse : un favori ne coche pas les points d'avance.
+$input = $_POST !== [] ? $_POST : array_diff_key($_GET, ['reponses' => 1, 'pc_ouvert' => 1]);
 if (isset($input['refaire'])) {
     $input['fiches_id'] = (int) $input['refaire'];
 }

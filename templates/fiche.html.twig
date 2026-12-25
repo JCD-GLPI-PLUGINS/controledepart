@@ -27,6 +27,9 @@
    {% elseif f.depart_non_controle %}
       {{ cd.alerte('warning', 'ti-alert-octagon', __('Ce PC est parti sans validation.', 'controledepart')) }}
    {% endif %}
+   {% if f.active %}{% for bon in bons|filter(b => b.comparaison == 'different') %}
+      {{ cd.alerte('warning', 'ti-file-alert', __('Le bon %s porte un autre numéro de série. Vérifier que c\'est le bon PC et le bon client.', 'controledepart')|format(bon.numero)) }}
+   {% endfor %}{% endif %}
 
    <div class="row">
       <div class="col-lg-7">
@@ -89,7 +92,7 @@
                      [__('Modèle', 'controledepart'), (f.marque ~ ' ' ~ f.modele)|trim ~ (f.type_nom ? ' (' ~ f.type_nom ~ ')'), materiel],
                      [__('Client', 'controledepart'), f.client, ''],
                      [__('Bon de commande', 'controledepart'), f.commande, ''],
-                     [__('Lot', 'controledepart'), lot and lot.genre != 'sav' ? lot.name ~ ', ' ~ lot.nb ~ ' PC' : '', lot ? lot.url : ''],
+                     [__('Lot', 'controledepart'), lot and (lot.genre != 'sav' or lot.nb > 1) ? lot.name ~ ', ' ~ lot.nb ~ ' PC' : '', lot ? lot.url : ''],
                      [__('Ticket'), f.tickets_id ? f.tickets_id : '', ticket],
                      [__('Préparé par', 'controledepart'), f.tech_nom, ''],
                      [(f.statut == 'force' or f.est_force ? __('Forcé par', 'controledepart') : __('Validé par', 'controledepart')), f.date_valide ? f.valide_par ~ ', ' ~ f.date_valide|formatted_datetime : '', ''],
@@ -105,10 +108,12 @@
                   <dt class="col-5">{{ __('Bons de livraison', 'controledepart') }}</dt>
                   <dd class="col-7 mb-0">
                      {% for bon in bons %}
-                        {% if corriger and f.active %}
+                        {% set vu = comparaisons[bon.comparaison] ?? null %}
+                        {% if actions.bon and f.active %}
                            <form method="post" action="{{ web }}/front/action.php" class="d-inline">{{ cd.action(web, 'bon_retirer', {'bons_id': bon.id}) }}
                               <span class="badge bg-secondary-lt">{{ bon.numero }} <button type="submit" class="btn-close btn-close-sm ms-1" aria-label="{{ __('Retirer le bon %s', 'controledepart')|format(bon.numero) }}"></button></span></form>
                         {% else %}<span class="badge bg-secondary-lt">{{ bon.numero }}</span>{% endif %}
+                        {% if vu %}<div class="text-muted"><i class="ti {{ vu[1] }} text-{{ vu[2] }} me-1" aria-hidden="true"></i>{{ vu[0] }}</div>{% endif %}
                      {% else %}<span class="text-muted">{{ __('Aucun', 'controledepart') }}</span>{% endfor %}
                   </dd>
                </dl>
@@ -124,15 +129,15 @@
                {% if actions.dossier %}
                   <button type="button" class="list-group-item list-group-item-action" data-bs-toggle="modal" data-bs-target="#cd_dossier"><i class="ti ti-pencil me-2" aria-hidden="true"></i>{{ __('Corriger le client ou le modèle', 'controledepart') }}</button>
                   <button type="button" class="list-group-item list-group-item-action" data-bs-toggle="modal" data-bs-target="#cd_numero"><i class="ti ti-barcode me-2" aria-hidden="true"></i>{{ __('Corriger le numéro', 'controledepart') }}</button>
-                  <button type="button" class="list-group-item list-group-item-action" data-bs-toggle="modal" data-bs-target="#cd_bon"><i class="ti ti-file-invoice me-2" aria-hidden="true"></i>{{ __('Rattacher un bon de livraison', 'controledepart') }}</button>
                {% endif %}
+               {% if actions.bon %}<button type="button" class="list-group-item list-group-item-action" data-bs-toggle="modal" data-bs-target="#cd_bon"><i class="ti ti-file-invoice me-2" aria-hidden="true"></i>{{ __('Rattacher un bon de livraison', 'controledepart') }}</button>{% endif %}
                {% if actions.sortir_du_lot %}<button type="button" class="list-group-item list-group-item-action" data-bs-toggle="modal" data-bs-target="#cd_hors_lot"><i class="ti ti-package-export me-2" aria-hidden="true"></i>{{ __('Sortir du lot', 'controledepart') }}</button>{% endif %}
                {% if actions.annuler_validation %}<button type="button" class="list-group-item list-group-item-action" data-bs-toggle="modal" data-bs-target="#cd_annuler"><i class="ti ti-arrow-back-up me-2" aria-hidden="true"></i>{{ f.statut == 'force' ? __('Annuler le départ forcé', 'controledepart') : __('Annuler la validation', 'controledepart') }}</button>{% endif %}
                {% if actions.forcer %}<button type="button" class="list-group-item list-group-item-action" data-bs-toggle="modal" data-bs-target="#cd_forcer"><i class="ti ti-alert-triangle me-2" aria-hidden="true"></i>{{ __('Forcer le départ', 'controledepart') }}</button>{% endif %}
                {% if actions.clore %}<button type="button" class="list-group-item list-group-item-action" data-bs-toggle="modal" data-bs-target="#cd_clore"><i class="ti ti-archive me-2" aria-hidden="true"></i>{{ __('Fermer sans départ', 'controledepart') }}</button>{% endif %}
                {% if actions.feuille_numero %}<a class="list-group-item list-group-item-action" target="_blank" rel="noopener" href="{{ web }}/front/feuille.php?id={{ f.id }}&amp;type=numero"><i class="ti ti-printer me-2" aria-hidden="true"></i>{{ __('Imprimer le numéro', 'controledepart') }}</a>{% endif %}
                {% if actions.feuille_bon %}<a class="list-group-item list-group-item-action" target="_blank" rel="noopener" href="{{ web }}/front/feuille.php?id={{ f.id }}&amp;type=bon"><i class="ti ti-printer me-2" aria-hidden="true"></i>{{ __('Imprimer « Bon à partir »', 'controledepart') }}</a>{% endif %}
-               {% if actions|filter((v, k) => v and k != 'client') is empty %}<div class="list-group-item text-muted">{{ __('Aucune action possible avec ce compte.', 'controledepart') }}</div>{% endif %}
+               {% if actions|filter((v, k) => v and k not in ['client', 'ticket']) is empty %}<div class="list-group-item text-muted">{{ __('Aucune action possible avec ce compte.', 'controledepart') }}</div>{% endif %}
             </div>
          </div>
       </div>
@@ -162,11 +167,17 @@
    {% if actions.dossier %}
       {% embed '@controledepart/modale.html.twig' with {'cle': 'dossier', 'titre': __('Corriger le client ou le modèle', 'controledepart'), 'action': 'dossier', 'champs': {'fiches_id': f.id}, 'bouton': _x('button', 'Save'), 'icone': 'ti-device-floppy'} %}
          {% block corps %}
+            {% if actions.ticket %}
+               <label class="form-label" for="cd_ticket">{{ __('Numéro du ticket', 'controledepart') }}{{ cd.bulle(__('Le PC prend alors le client du ticket.', 'controledepart')) }}</label>
+               <input type="number" class="form-control mb-3" id="cd_ticket" name="tickets_id" min="1">
+            {% endif %}
             {% if actions.client %}
                <label class="form-label">{{ __('Client', 'controledepart') }}</label>
                <div class="mb-3">{% do call('Entity::dropdown', [{'name': 'entities_id', 'value': f.client_connu ? f.entities_id : -1, 'display_emptychoice': not f.client_connu, 'emptylabel': __('Choisir le client', 'controledepart'), 'width': '100%'}]) %}</div>
-               <label class="form-label" for="cd_commande">{{ __('Bon de commande', 'controledepart') }}</label>
-               <input type="text" class="form-control mb-3" id="cd_commande" name="commande" value="{{ f.commande }}" maxlength="64">
+               {% if not actions.ticket %}
+                  <label class="form-label" for="cd_commande">{{ __('Bon de commande', 'controledepart') }}</label>
+                  <input type="text" class="form-control mb-3" id="cd_commande" name="commande" value="{{ f.commande }}" maxlength="64">
+               {% endif %}
             {% endif %}
             <label class="form-label" for="cd_marque">{{ __('Marque', 'controledepart') }}</label>
             <input type="text" class="form-control mb-3" id="cd_marque" name="marque" value="{{ f.marque }}" maxlength="64">
@@ -181,6 +192,8 @@
             <input type="text" class="form-control" id="cd_numero_code" name="code" maxlength="255" required autocomplete="off" value="">
          {% endblock %}
       {% endembed %}
+   {% endif %}
+   {% if actions.bon %}
       {% embed '@controledepart/modale.html.twig' with {'cle': 'bon', 'titre': __('Rattacher un bon de livraison', 'controledepart'), 'action': 'bon_ajouter', 'champs': {'fiches_id': f.id}, 'bouton': __('Rattacher', 'controledepart'), 'icone': 'ti-file-invoice'} %}
          {% block corps %}
             <label class="form-label required" for="cd_bon_numero">{{ __('Numéro du bon', 'controledepart') }}</label>

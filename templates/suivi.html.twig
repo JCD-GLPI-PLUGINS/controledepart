@@ -21,7 +21,10 @@
             {% if c.lien %}<a href="{{ c.lien }}" class="card card-link card-sm text-reset">{{ _self.carte(c) }}</a>{% else %}<div class="card card-sm">{{ _self.carte(c) }}</div>{% endif %}
          </div>
       {% endfor %}
-      <div class="col-sm-6 col-lg-3"><div class="card card-sm">{{ _self.carte({'icone': 'ti-clock', 'nombre': delai ?: '-', 'nom': __('Délai moyen de validation', 'controledepart'), 'bulle': __('Entre la demande et la validation, nuits et jours fermés compris. Sans les auto-validés ni les départs forcés.', 'controledepart')}) }}</div></div>
+      {% set attente = {'icone': 'ti-clock', 'nombre': delai ?: '-', 'nom': __('Délai moyen de validation', 'controledepart'), 'bulle': __('Entre la demande et la validation, nuits et jours fermés compris. Sans les auto-validés ni les départs forcés.', 'controledepart')} %}
+      <div class="col-sm-6 col-lg-3">
+         {% if delai_lien %}<a href="{{ delai_lien }}" class="card card-link card-sm text-reset">{{ _self.carte(attente) }}</a>{% else %}<div class="card card-sm">{{ _self.carte(attente) }}</div>{% endif %}
+      </div>
    </div>
    <div class="row row-cards">
       <div class="col-lg-6">
@@ -29,7 +32,7 @@
             <div class="card-header"><h3 class="card-title">{{ __('Défauts fréquents', 'controledepart') }}</h3></div>
             {% if defauts is empty %}<div class="card-body text-muted">{{ __('Aucun défaut sur la période.', 'controledepart') }}</div>{% else %}
                <table class="table card-table table-vcenter"><thead><tr><th>{{ __('Point', 'controledepart') }}</th><th class="text-end">{{ __('Nombre de PC', 'controledepart') }}</th></tr></thead>
-                  <tbody>{% for d in defauts %}<tr><td>{{ d.libelle }}</td><td class="text-end">{{ d.nombre }}</td></tr>{% endfor %}</tbody></table>
+                  <tbody>{% for d in defauts %}<tr><td>{% if d.lien %}<a href="{{ d.lien }}">{{ d.libelle }}</a>{% else %}{{ d.libelle }}{% endif %}</td><td class="text-end">{{ d.nombre }}</td></tr>{% endfor %}</tbody></table>
             {% endif %}
          </div>
       </div>

@@ -58,7 +58,7 @@ class PluginControledepartLiaison
             'name' => $name, 'type' => $type, 'cle_hash' => hash('sha256', $key), 'cle_debut' => substr($key, 0, 8), 'is_active' => 1,
             'users_id' => (int) Session::getLoginUserID(), 'date_creation' => date('Y-m-d H:i:s'),
         ]);
-        PluginControledepartHistorique::ajouter([], 'liaison', sprintf('+ %s (%s)', $name, $type));
+        PluginControledepartHistorique::ajouter([], 'liaison', sprintf(__('Clé créée : %1$s, %2$s', 'controledepart'), $name, self::types()[$type]));
         return $key;
     }
 
@@ -68,7 +68,7 @@ class PluginControledepartLiaison
         $row = $DB->request(['FROM' => self::table(), 'WHERE' => ['id' => $id, 'is_active' => 1]])->current();
         if ($row !== null) {
             $DB->update(self::table(), ['is_active' => 0, 'date_revocation' => date('Y-m-d H:i:s')], ['id' => $id]);
-            PluginControledepartHistorique::ajouter([], 'liaison', sprintf('- %s (%s)', $row['name'], $row['type']));
+            PluginControledepartHistorique::ajouter([], 'liaison', sprintf(__('Clé révoquée : %1$s, %2$s', 'controledepart'), $row['name'], self::types()[$row['type']] ?? $row['type']));
         }
     }
 

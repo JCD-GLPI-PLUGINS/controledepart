@@ -17,5 +17,13 @@ nav_order: 5
 | Un PC est chez le mauvais client | **Corriger le client ou le modèle**, sur la fiche |
 | « Client à compléter » | L'outil relié a envoyé un client inconnu de GLPI : un responsable le choisit sur la page du lot ou de la fiche |
 
-Une panne du plugin n'arrête jamais le travail du client : le départ est accepté et marqué **non contrôlé**, et les responsables
-sont prévenus. Le détail est dans `files/_log/php-errors.log`.
+## Si le plugin tombe en panne
+
+| Ce que fait la personne | Ce qui se passe |
+|---|---|
+| Elle signe un bon ou un rapport, connectée | La signature est **refusée** : « Contrôle départ ne répond pas, prévenir un administrateur ». Rien n'est enregistré, la saisie reste à l'écran |
+| Elle a signé hors ligne, et l'envoi se fait plus tard | La signature est **toujours acceptée**. Le départ est noté **non contrôlé** et les responsables sont prévenus |
+| Elle rouvre, déplace ou fusionne un ticket | Le ticket s'enregistre. Ses PC sont mis à jour quelques minutes plus tard, par la tâche automatique |
+
+Pour travailler en attendant : désactiver le plugin, ou passer les niveaux à 3. Le détail de la panne est dans
+`files/_log/php-errors.log`.

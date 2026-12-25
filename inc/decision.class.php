@@ -108,7 +108,8 @@ class PluginControledepartDecision
         // Tous dans le même état : ce motif. Sinon, le lot est incomplet.
         $why  = array_values(array_unique(array_column($pending, 'motif')));
         $same = count($why) === 1 && count($pending) === $total;
-        $free = $level <= 3 && array_filter($pending, static fn(array $p): bool => !$p['autorise']) === [];
+        // Chaque PC garde la règle de son arrivée : le niveau 4 ne bloque un lot que s'il lui manque un PC, ou si l'un d'eux est bloqué.
+        $free = array_filter($pending, static fn(array $p): bool => !$p['autorise']) === [] && ($level <= 3 || count($left) >= $total);
         return [
             'autorise'      => $free,
             'avertissement' => $free,

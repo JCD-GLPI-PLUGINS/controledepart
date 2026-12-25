@@ -115,7 +115,8 @@ switch ($page) {
         break;
     case 'liaisons':
         $data += ['cle' => $key, 'outils' => PluginControledepartLiaison::etats(), 'cles' => PluginControledepartLiaison::liste(), 'types_cle' => PluginControledepartLiaison::types(),
-                  'correspondances' => PluginControledepartCorrespondance::liste(), 'adresse_api' => PluginControledepartConfig::fullUrl('/api/')];
+                  'correspondances' => PluginControledepartCorrespondance::liste(), 'adresse_api' => PluginControledepartConfig::fullUrl('/api/'),
+                  'evenements' => PluginControledepartHistorique::lire(['action' => 'liaison'], 20)];
         break;
     case 'feuille':
         $data['logo'] = PluginControledepartFeuille::logo();

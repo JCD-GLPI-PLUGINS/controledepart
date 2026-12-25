@@ -25,7 +25,6 @@ function plugin_init_controledepart(): void
 
     $key = 'controledepart';
 
-    $PLUGIN_HOOKS[Hooks::CSRF_COMPLIANT][$key] = true;
     $PLUGIN_HOOKS[Hooks::CHANGE_PROFILE][$key] = [PluginControledepartProfile::class, 'initProfile'];
 
     if (!Plugin::isPluginActive($key)) {
@@ -48,10 +47,13 @@ function plugin_init_controledepart(): void
     $PLUGIN_HOOKS[Hooks::ITEM_UPDATE][$key]        = [Ticket::class => [PluginControledepartTicket::class, 'apresModification']];
     $PLUGIN_HOOKS[Hooks::PRE_ITEM_ADD][$key]       = [ITILSolution::class => [PluginControledepartTicket::class, 'avantSolution']];
     $PLUGIN_HOOKS[Hooks::ITEM_TRANSFER][$key]      = [PluginControledepartTicket::class, 'apresTransfert'];
+    $PLUGIN_HOOKS[Hooks::ITEM_DELETE][$key]        = [Ticket::class => [PluginControledepartTicket::class, 'apresSuppression']];
+    $PLUGIN_HOOKS[Hooks::PRE_ITEM_PURGE][$key]     = [Group::class => [PluginControledepartResponsable::class, 'avantPurgeGroupe']];
     $PLUGIN_HOOKS[Hooks::ITEM_PURGE][$key]         = [
         Ticket::class => [PluginControledepartTicket::class, 'apresPurge'],
         Entity::class => [PluginControledepartConfig::class, 'apresPurgeEntite'],
         User::class   => [PluginControledepartResponsable::class, 'apresPurgeUtilisateur'],
+        Group::class  => [PluginControledepartResponsable::class, 'apresPurgeGroupe'],
     ];
 
     if (Session::getLoginUserID() === false || Session::getCurrentInterface() !== 'central') {

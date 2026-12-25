@@ -199,6 +199,10 @@
                   <button type="submit" class="btn btn-primary" name="cle_creer" value="1"><i class="ti ti-plus me-1" aria-hidden="true"></i>{{ __('Créer une clé', 'controledepart') }}</button>
                </form>
             </div>
+            {% if evenements is not empty %}
+               <details class="card mb-3"><summary class="card-header"><h3 class="card-title"><i class="ti ti-history me-2" aria-hidden="true"></i>{{ __('Historique des clés', 'controledepart') }}</h3></summary>
+                  <ul class="list-group list-group-flush">{% for e in evenements %}<li class="list-group-item">{{ e.date_creation|formatted_datetime }}, {{ e.auteur }} : {{ e.message }}</li>{% endfor %}</ul></details>
+            {% endif %}
             <details class="card mb-3"><summary class="card-header"><h3 class="card-title"><i class="ti ti-list-numbers me-2" aria-hidden="true"></i>{{ __('Relier Socle, étape par étape', 'controledepart') }}</h3></summary>
                <div class="card-body"><ol class="mb-0"><li>{{ __('Dans Socle, activer le module « Contrôle avant livraison ».', 'controledepart') }}</li><li>{{ __('Ici, créer une clé « Socle ».', 'controledepart') }}</li><li>{{ __('Dans Socle, coller la clé et l\'adresse ci-dessous.', 'controledepart') }}<div class="font-monospace">{{ adresse_api }}</div></li><li>{{ __('Dans Socle, tester la liaison.', 'controledepart') }}</li><li>{{ __('Dans Socle, choisir « Valider dans GLPI ».', 'controledepart') }}</li></ol></div></details>
             {% if correspondances is not empty %}

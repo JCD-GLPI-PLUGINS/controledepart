@@ -11,7 +11,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 $int    = static fn(string $key): int => is_scalar($_POST[$key] ?? null) ? (int) $_POST[$key] : 0;
 $text   = static fn(string $key): string => is_scalar($_POST[$key] ?? null) ? trim((string) $_POST[$key]) : '';
-$refuse = static fn() => throw new PluginControledepartRefus(__('Ce compte n\'a pas le droit de faire cette action.', 'controledepart'));
+$refuse = static fn() => throw new PluginControledepartRefus(__('Ce compte n\'a pas le droit de faire cette action. Demander à un responsable ou à un administrateur.', 'controledepart'));
 
 $fiche = static function (int $id) use ($refuse): array {
     $item = new PluginControledepartPassage();
@@ -35,10 +35,14 @@ $client  = static function (string $value) use ($refuse): int {
     }
     return Session::haveAccessToEntity((int) $value) ? (int) $value : $refuse();
 };
-/** Fiches d'un lot que la personne a le droit de voir : le lot entier, ou rien. */
-$du_lot = static fn(int $id): array => array_map(static fn(array $f): int => (int) $fiche((int) $f['id'])['id'], array_values(PluginControledepartMoteur::fichesDuLot((int) $lot($id)['id'])));
+/** PC d'un lot visés par l'action : la personne a le droit de les voir tous, ou rien ne se fait. Un PC déjà parti ne gêne pas. */
+$du_lot = static fn(int $id, array $statuts = PluginControledepartPassage::ACTIFS): array => array_map(
+    static fn(array $f): int => (int) $fiche((int) $f['id'])['id'],
+    array_values(array_filter(PluginControledepartMoteur::fichesDuLot((int) $lot($id)['id']), static fn(array $f): bool => in_array($f['statut'], $statuts, true)))
+);
 
 $message = '';
+$suite   = '';
 try {
     switch ($text('action')) {
         case 'valider':
@@ -46,7 +50,7 @@ try {
                 $fiche($int('fiches_id'));
             } else {
                 $row = $GLOBALS['DB']->request(['SELECT' => 'lots_id', 'FROM' => PluginControledepartSchema::PREFIX . 'tirages', 'WHERE' => ['id' => $int('tirages_id')]])->current();
-                $du_lot((int) ($row['lots_id'] ?? 0));
+                $du_lot((int) ($row['lots_id'] ?? 0), ['a_verifier']);
             }
             $seen    = array_map('intval', is_array($_POST['vus'] ?? null) ? $_POST['vus'] : []);
             $small   = is_array($_POST['petites'] ?? null) ? $_POST['petites'] : [];
@@ -55,7 +59,11 @@ try {
             break;
 
         case 'refuser':
-            $fiche($int('fiches_id'));
+            $f = $fiche($int('fiches_id'));
+            if ($f['origine'] !== 'sav' && (int) $f['plugin_controledepart_lots_id'] > 0) {
+                // Tout le lot est refusé avec lui.
+                $du_lot((int) $f['plugin_controledepart_lots_id'], ['a_verifier']);
+            }
             $count   = PluginControledepartMoteur::refuser($int('fiches_id'), $int('motifs_id'), $text('precision'));
             $message = sprintf(_n('%d PC refusé, à recontrôler.', '%d PC refusés, à recontrôler.', $count, 'controledepart'), $count);
             break;
@@ -64,6 +72,26 @@ try {
             $ids     = $int('lots_id') > 0 ? $du_lot($int('lots_id')) : [(int) $fiche($int('fiches_id'))['id']];
             $count   = PluginControledepartMoteur::forcer($ids, $text('motif'), $text('precision'));
             $message = sprintf(_n('Départ forcé pour %d PC.', 'Départ forcé pour %d PC.', $count, 'controledepart'), $count);
+            break;
+
+        case 'creer_forcer':
+            // Mêmes vérifications que « Nouveau contrôle » : ticket visible, client accessible, fiche en cours.
+            $screen = PluginControledepartEcran::nouveau(['etape' => 2] + $_POST);
+            if ($screen['etape'] !== 2) {
+                throw new PluginControledepartRefus($screen['erreur']);
+            }
+            if (!in_array($text('type_appareil'), PluginControledepartConfig::TYPES, true)) {
+                throw new PluginControledepartRefus(__("Choisir le type d'appareil.", 'controledepart'));
+            }
+            $pc      = $screen['pc'];
+            $id      = PluginControledepartMoteur::creerEtForcer(
+                ['code' => $screen['v']['code'], 'sans_numero' => $screen['v']['sans_numero'], 'origine' => $pc['origine'], 'tickets_id' => $pc['tickets_id'],
+                 'entities_id' => $pc['entities_id'], 'commande' => $pc['commande'], 'type_appareil' => $text('type_appareil')],
+                $text('motif'),
+                $text('precision')
+            );
+            $suite   = PluginControledepartPassage::getFormURLWithID($id);
+            $message = __('Fiche créée, départ forcé.', 'controledepart');
             break;
 
         case 'clore':
@@ -116,7 +144,10 @@ try {
                     $values[$key] = $text($key);
                 }
             }
-            if (isset($_POST['entities_id']) && $text('entities_id') !== '' && $int('entities_id') >= 0) {
+            if ($int('tickets_id') > 0) {
+                // SAV saisi sans ticket : il prend celui-ci, et son client.
+                $values = ['tickets_id' => $int('tickets_id'), 'entities_id' => (int) PluginControledepartTicket::exiger($int('tickets_id'))->fields['entities_id']] + $values;
+            } elseif (isset($_POST['entities_id']) && $text('entities_id') !== '' && $int('entities_id') >= 0) {
                 $values['entities_id'] = $client($text('entities_id'));
             }
             PluginControledepartMoteur::modifierDossier($int('fiches_id'), $values);
@@ -146,7 +177,7 @@ try {
             break;
 
         case 'verifier_maintenant':
-            $du_lot($int('lots_id'));
+            $du_lot($int('lots_id'), ['a_verifier']);
             PluginControledepartMoteur::verifierMaintenant($int('lots_id'));
             break;
 
@@ -180,6 +211,15 @@ try {
             PluginControledepartTicket::declarerSansMateriel($int('tickets_id'));
             break;
 
+        case 'sans_materiel_annuler':
+            $enter();
+            $ticket = new Ticket();
+            if (!$ticket->can($int('tickets_id'), READ)) {
+                $refuse();
+            }
+            PluginControledepartTicket::annulerSansMateriel($int('tickets_id'));
+            break;
+
         default:
             throw new PluginControledepartRefus(__('Action inconnue. Recharger la page, puis recommencer.', 'controledepart'));
     }
@@ -190,6 +230,9 @@ try {
     Session::addMessageAfterRedirect(htmlescape($e->getMessage()), false, ERROR);
 }
 
+if ($suite !== '') {
+    Html::redirect($suite);
+}
 // Le lot a pu disparaître (dernier PC sorti, client complété) : retour à la liste.
 $lots_id = $int('lots_id');
 if ($lots_id > 0 && countElementsInTable(PluginControledepartLot::getTable(), ['id' => $lots_id]) === 0) {

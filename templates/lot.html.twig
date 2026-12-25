@@ -12,8 +12,8 @@
       <div class="card-body d-flex flex-wrap align-items-center gap-3">
          <div class="flex-fill">
             <strong>
-               {% if attendus is not null %}{{ __('%1$d PC contrôlés sur %2$d', 'controledepart')|format(controles, attendus) }}
-               {% else %}{{ __('%1$d PC contrôlés sur %2$d présents', 'controledepart')|format(controles, presents) }}{% endif %}
+               {% if attendus is not null %}{{ _n('%1$d PC contrôlé sur %2$d', '%1$d PC contrôlés sur %2$d', controles, 'controledepart')|format(controles, attendus) }}
+               {% else %}{{ _n('%1$d PC contrôlé, %2$d dans le lot', '%1$d PC contrôlés, %2$d dans le lot', controles, 'controledepart')|format(controles, presents) }}{% endif %}
             </strong>
             {% if lot.termine %}<span class="badge bg-secondary-lt ms-2"><i class="ti ti-lock me-1" aria-hidden="true"></i>{{ __('Lot terminé', 'controledepart') }}</span>{% endif %}
             {% if attendus %}
@@ -24,7 +24,7 @@
          </div>
          {% if responsable and en_attente > 0 %}
             <form method="post" action="{{ web }}/front/action.php" data-cd-envoi>{{ cd.action(web, 'verifier_maintenant', {'lots_id': lot.id}) }}
-               <button type="submit" class="btn btn-outline-primary" title="{{ __('Sans attendre le reste du lot. Les PC suivants seront à vérifier à part.', 'controledepart') }}"><i class="ti ti-eye-check me-1" aria-hidden="true"></i>{{ __('Vérifier les %d PC déjà prêts', 'controledepart')|format(en_attente) }}</button></form>
+               <button type="submit" class="btn btn-outline-primary" title="{{ __('Sans attendre le reste du lot. Les PC suivants seront à vérifier à part.', 'controledepart') }}"><i class="ti ti-eye-check me-1" aria-hidden="true"></i>{{ _n('Vérifier le PC déjà prêt', 'Vérifier les %d PC déjà prêts', en_attente, 'controledepart')|format(en_attente) }}</button></form>
          {% endif %}
          {% if peut_saisir and lot.genre == 'neuf' %}
             {% if not lot.termine %}
@@ -33,8 +33,8 @@
             {% endif %}
             <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#cd_quantite"><i class="ti ti-hash me-1" aria-hidden="true"></i>{{ __('Changer la quantité', 'controledepart') }}</button>
          {% endif %}
-         {% if corriger and not lot.client_connu %}
-            <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#cd_client"><i class="ti ti-building me-1" aria-hidden="true"></i>{{ __('Compléter le client', 'controledepart') }}</button>
+         {% if corriger and lot.genre != 'sav' %}
+            <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#cd_client"><i class="ti ti-building me-1" aria-hidden="true"></i>{{ lot.client_connu ? __('Corriger le client', 'controledepart') : __('Compléter le client', 'controledepart') }}</button>
          {% endif %}
       </div>
    </div>
@@ -92,6 +92,7 @@
          {% if responsable and decision.bloquants is not empty %}<button type="button" class="btn btn-sm btn-outline-secondary ms-auto" data-bs-toggle="modal" data-bs-target="#cd_forcer"><i class="ti ti-alert-triangle me-1" aria-hidden="true"></i>{{ __('Forcer le départ', 'controledepart') }}</button>{% endif %}
       </div>
       {{ cd.pcs(fiches) }}
+      {% if masques > 0 %}<div class="card-footer text-muted"><i class="ti ti-eye-off me-1" aria-hidden="true"></i>{{ _n('%d PC du lot est chez un client que ce compte ne voit pas.', '%d PC du lot sont chez un client que ce compte ne voit pas.', masques, 'controledepart')|format(masques) }}</div>{% endif %}
    </div>
 
    {% if responsable %}
@@ -108,11 +109,11 @@
          {% endblock %}
       {% endembed %}
    {% endif %}
-   {% if corriger and not lot.client_connu %}
-      {% embed '@controledepart/modale.html.twig' with {'cle': 'client', 'titre': __('Compléter le client', 'controledepart'), 'action': 'completer_client', 'champs': {'lots_id': lot.id}, 'bouton': _x('button', 'Save'), 'icone': 'ti-device-floppy'} %}
+   {% if corriger and lot.genre != 'sav' %}
+      {% embed '@controledepart/modale.html.twig' with {'cle': 'client', 'titre': lot.client_connu ? __('Corriger le client', 'controledepart') : __('Compléter le client', 'controledepart'), 'action': 'completer_client', 'champs': {'lots_id': lot.id}, 'bouton': _x('button', 'Save'), 'icone': 'ti-device-floppy'} %}
          {% block corps %}
-            <p>{{ __('Pour tous les PC du lot sans client.', 'controledepart') }}</p>
-            {% do call('Entity::dropdown', [{'name': 'entities_id', 'value': -1, 'display_emptychoice': true, 'emptylabel': __('Choisir le client', 'controledepart'), 'width': '100%'}]) %}
+            <p>{{ __('Pour tous les PC du lot. Les validations déjà données restent.', 'controledepart') }}</p>
+            {% do call('Entity::dropdown', [{'name': 'entities_id', 'value': lot.client_connu ? lot.entities_id : -1, 'display_emptychoice': not lot.client_connu, 'emptylabel': __('Choisir le client', 'controledepart'), 'width': '100%'}]) %}
          {% endblock %}
       {% endembed %}
    {% endif %}

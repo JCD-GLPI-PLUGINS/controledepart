@@ -27,9 +27,13 @@
          show(opened, !maker);
          $all(opened, 'input').forEach((input) => { input.disabled = maker; });
       }
+      const excluded = !maker && type !== '' && (form.dataset.cdExclus || '').split(' ').includes(type);
       show(form.querySelector('[data-cd-attente]'), !maker && type === '');
       show(form.querySelector('[data-cd-constructeur]'), maker);
-      show(form.querySelector('[data-cd-exclu]'), !maker && type !== '' && (form.dataset.cdExclus || '').split(' ').includes(type));
+      show(form.querySelector('[data-cd-exclu]'), excluded);
+      // Personne n'attend ce PC : le bouton ne parle pas de validation.
+      $all(form, '[data-cd-validation]').forEach((button) => { show(button, !maker && !excluded); button.disabled = maker || excluded; });
+      $all(form, '[data-cd-sans-validation]').forEach((button) => { show(button, maker || excluded); button.disabled = !maker && !excluded; });
    }
 
    function refreshPoint(point) {

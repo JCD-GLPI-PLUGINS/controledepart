@@ -1,11 +1,12 @@
 <?php
 
 use Glpi\Application\View\TemplateRenderer;
+use Glpi\Exception\Http\AccessDeniedHttpException;
 
 /** « À vérifier » : champ de scan, puis la liste native. Lecture seule. */
 
 if (!PluginControledepartAverifier::canView()) {
-    Html::displayRightError();
+    throw new AccessDeniedHttpException();
 }
 
 $result = null;
@@ -23,6 +24,7 @@ TemplateRenderer::getInstance()->display('@controledepart/scan.html.twig', [
     'rev'         => PLUGIN_CONTROLEDEPART_ASSETS_REV,
     'peut_saisir' => PluginControledepartPassage::canCreate(),
     'resultat'    => $result,
+    'manque'      => PluginControledepartResponsable::manque(),
 ]);
 unset($_GET['code']);
 Search::show(PluginControledepartAverifier::class);

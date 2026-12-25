@@ -8,7 +8,7 @@ if (!defined('GLPI_ROOT')) {
 
 /**
  * Lien avec les tickets : onglet « Contrôle départ », ticket qui ne se résout pas tant qu'un PC n'est pas validé, et
- * suites d'un ticket rouvert, transféré ou supprimé.
+ * suites d'un ticket rouvert, transféré, fusionné ou supprimé.
  */
 class PluginControledepartTicket extends CommonGLPI
 {
@@ -34,6 +34,19 @@ class PluginControledepartTicket extends CommonGLPI
     private static function etatsFinis(): array
     {
         return array_map('intval', array_merge(Ticket::getSolvedStatusArray(), Ticket::getClosedStatusArray()));
+    }
+
+    /** Ticket saisi pour un contrôle : il existe, la personne le voit, et il est encore ouvert. */
+    public static function exiger(int $tickets_id): Ticket
+    {
+        $ticket = new Ticket();
+        if (!$ticket->getFromDB($tickets_id) || !$ticket->can($tickets_id, READ)) {
+            throw new PluginControledepartRefus(sprintf(__('Le ticket %d n\'existe pas, ou ce compte ne le voit pas. Vérifier son numéro.', 'controledepart'), $tickets_id));
+        }
+        if (!self::estOuvert($tickets_id)) {
+            throw new PluginControledepartRefus(sprintf(__('Le ticket %d est résolu ou clos. Le rouvrir, ou vérifier son numéro.', 'controledepart'), $tickets_id));
+        }
+        return $ticket;
     }
 
     /** Ticket d'atelier : un de ses groupes ou sa catégorie est dans les réglages. Vide par défaut : aucun. */
@@ -78,6 +91,17 @@ class PluginControledepartTicket extends CommonGLPI
         PluginControledepartHistorique::ajouter(['tickets_id' => $tickets_id], 'aucun_materiel');
     }
 
+    /** Réponse donnée par erreur : le ticket attend de nouveau un contrôle. */
+    public static function annulerSansMateriel(int $tickets_id): void
+    {
+        global $DB;
+        if (!self::sansMateriel($tickets_id)) {
+            throw new PluginControledepartRefus(__('Cette réponse est déjà annulée. Recharger la page.', 'controledepart'));
+        }
+        $DB->delete(PluginControledepartSchema::PREFIX . 'tickets', ['tickets_id' => $tickets_id]);
+        PluginControledepartHistorique::ajouter(['tickets_id' => $tickets_id], 'aucun_materiel', __('Réponse annulée', 'controledepart'));
+    }
+
     /** Ticket d'atelier sans fiche ni réponse : au niveau 3 ou 4, il faut l'un ou l'autre. @return int niveau, 0 sinon */
     public static function reponseAttendue(int $tickets_id, int $entities_id): int
     {
@@ -91,39 +115,56 @@ class PluginControledepartTicket extends CommonGLPI
 
     // ---- Résolution et clôture ---------------------------------------------------------------------------------------
 
-    /** Ce qui empêche de résoudre un ticket, en HTML, ou null. Au niveau 3 : avertit, compte, et laisse passer. */
+    /** Une ligne par PC, avec le lien de sa fiche. */
+    private static function lignes(array $decisions): string
+    {
+        return implode('<br>', array_map(static fn(array $d): string => htmlescape($d['message'])
+            . ' <a href="' . htmlescape(PluginControledepartPassage::getFormURLWithID((int) $d['fiche']['id'])) . '">'
+            . htmlescape(__('Ouvrir la fiche', 'controledepart')) . '</a>', $decisions));
+    }
+
+    private static function texteSansReponse(int $tickets_id): string
+    {
+        return htmlescape(__('Contrôle départ : aucun PC contrôlé pour ce ticket d\'atelier. Faire le contrôle, ou choisir « Aucun matériel concerné ».', 'controledepart'))
+            . ' <a href="' . htmlescape(self::urlOnglet($tickets_id)) . '">' . htmlescape(__('Ouvrir l\'onglet « Contrôle départ »', 'controledepart')) . '</a>';
+    }
+
+    /** Ce qui empêche de résoudre un ticket, en HTML, ou null. */
     private static function obstacle(int $tickets_id, int $entities_id): ?string
     {
-        $rows  = PluginControledepartDecision::ticket($tickets_id);
-        $link  = static fn(array $f): string => '<a href="' . htmlescape(PluginControledepartPassage::getFormURLWithID((int) $f['id'])) . '">'
-            . htmlescape(__('Ouvrir la fiche', 'controledepart')) . '</a>';
-        $lines = static fn(array $list): string => implode('<br>', array_map(static fn(array $d): string => htmlescape($d['message']) . ' ' . $link($d['fiche']), $list));
-
+        $rows = PluginControledepartDecision::ticket($tickets_id);
         if ($rows['bloquants'] !== []) {
-            return '<b>' . htmlescape(__('Contrôle départ : ce ticket ne peut pas encore être résolu.', 'controledepart')) . '</b><br>' . $lines($rows['bloquants']);
+            return '<b>' . htmlescape(__('Contrôle départ : ce ticket ne peut pas encore être résolu.', 'controledepart')) . '</b><br>' . self::lignes($rows['bloquants']);
         }
-        $missing = $rows['avertis'] === [] ? self::reponseAttendue($tickets_id, $entities_id) : 0;
-        if ($missing > 0) {
-            $text = htmlescape(__('Contrôle départ : aucun PC contrôlé pour ce ticket d\'atelier. Faire le contrôle, ou choisir « Aucun matériel concerné ».', 'controledepart'))
-                . ' <a href="' . htmlescape(self::urlOnglet($tickets_id)) . '">' . htmlescape(__('Ouvrir l\'onglet « Contrôle départ »', 'controledepart')) . '</a>';
-            if ($missing === 4) {
-                return $text;
-            }
-            self::message($text, WARNING);
-        }
+        return $rows['avertis'] === [] && self::reponseAttendue($tickets_id, $entities_id) === 4 ? self::texteSansReponse($tickets_id) : null;
+    }
+
+    /** Niveau 3 : le ticket vient d'être résolu, et ne l'aurait pas été au niveau 4. Averti et compté. */
+    private static function avertir(int $tickets_id, int $entities_id): void
+    {
+        $rows = PluginControledepartDecision::ticket($tickets_id);
         if ($rows['avertis'] !== []) {
-            self::message('<b>' . htmlescape(__('Contrôle départ : au niveau 4, ce ticket aurait été bloqué.', 'controledepart')) . '</b><br>' . $lines($rows['avertis']), WARNING);
+            self::message('<b>' . htmlescape(__('Contrôle départ : au niveau 4, ce ticket aurait été bloqué.', 'controledepart')) . '</b><br>' . self::lignes($rows['avertis']), WARNING);
             PluginControledepartMoteur::noterAuraitBloque(
                 array_map(static fn(array $d): int => (int) $d['fiche']['id'], $rows['avertis']),
                 sprintf(__('Ticket %d résolu', 'controledepart'), $tickets_id)
             );
+        } elseif (self::reponseAttendue($tickets_id, $entities_id) === 3) {
+            self::message(self::texteSansReponse($tickets_id), WARNING);
         }
-        return null;
+    }
+
+    /** Un client connecté à GLPI ne voit rien du contrôle : ni PC, ni nom, ni motif. */
+    private static function chezLeClient(): bool
+    {
+        return Session::getCurrentInterface() === 'helpdesk';
     }
 
     private static function message(string $html, int $type): void
     {
-        Session::addMessageAfterRedirect($html, true, $type);
+        if (!self::chezLeClient()) {
+            Session::addMessageAfterRedirect($html, true, $type);
+        }
     }
 
     public static function urlOnglet(int $tickets_id): string
@@ -134,7 +175,8 @@ class PluginControledepartTicket extends CommonGLPI
     /** Écran, action de masse, API : le ticket demande à passer « résolu » ou « clos ». */
     public static function avantModification(Ticket $ticket): void
     {
-        if (is_array($ticket->input) && self::finit($ticket)) {
+        // Un client ne change pas l'état : GLPI retire cette demande juste après, et une règle est vue par apresRegles().
+        if (is_array($ticket->input) && !self::chezLeClient() && self::finit($ticket)) {
             $why = self::obstacle($ticket->getID(), (int) $ticket->fields['entities_id']);
             if ($why !== null) {
                 self::message($why, ERROR);
@@ -179,19 +221,42 @@ class PluginControledepartTicket extends CommonGLPI
         if ($why !== null) {
             self::message($why, ERROR);
             $solution->input = false;
+            if (Session::isCron() && (int) $ticket->fields['status'] === CommonITILObject::WAITING) {
+                self::arreterResolutionAutomatique($ticket);
+            }
         }
+    }
+
+    /**
+     * Ticket « En attente » que GLPI résout tout seul après un délai : refusé, il serait résolu de nouveau à chaque passage
+     * de la tâche, et le client recevrait à chaque fois un faux mail. Le ticket reste en attente, sans ce délai.
+     */
+    private static function arreterResolutionAutomatique(Ticket $ticket): void
+    {
+        PendingReason_Item::deleteForItem($ticket);
+        $text = __('Résolution automatique arrêtée : un PC n\'est pas encore validé', 'controledepart');
+        PluginControledepartHistorique::ajouter(['tickets_id' => $ticket->getID()], 'ticket', $text);
+        Log::history($ticket->getID(), Ticket::class, [0, '', self::getTypeName() . ' : ' . $text], '', Log::HISTORY_LOG_SIMPLE_MESSAGE);
     }
 
     public static function apresModification(Ticket $ticket): void
     {
         if (in_array('status', $ticket->updates, true)) {
-            $done = self::etatsFinis();
-            if (in_array((int) ($ticket->oldvalues['status'] ?? 0), $done, true) && !in_array((int) $ticket->fields['status'], $done, true)) {
-                self::sansBloquer(static fn() => PluginControledepartMoteur::ticketRouvert($ticket->getID()));
+            $before = in_array((int) ($ticket->oldvalues['status'] ?? 0), self::etatsFinis(), true);
+            $after  = in_array((int) $ticket->fields['status'], self::etatsFinis(), true);
+            if ($before && !$after) {
+                self::sansBloquer('rouvert', $ticket->getID());
+            } elseif ($after && !$before) {
+                try {
+                    self::avertir($ticket->getID(), (int) $ticket->fields['entities_id']);
+                } catch (Throwable $e) {
+                    // À ce niveau rien ne gêne le ticket, pas même un compteur qui ne s'écrit pas.
+                    PluginControledepartJournal::panne($e);
+                }
             }
         }
         if (in_array('entities_id', $ticket->updates, true)) {
-            self::sansBloquer(static fn() => PluginControledepartMoteur::ticketTransfere($ticket->getID(), (int) $ticket->fields['entities_id']));
+            self::sansBloquer('transfere', $ticket->getID());
         }
     }
 
@@ -199,27 +264,71 @@ class PluginControledepartTicket extends CommonGLPI
     public static function apresTransfert($data): void
     {
         if (is_array($data) && ($data['type'] ?? '') === Ticket::class) {
-            self::sansBloquer(static fn() => PluginControledepartMoteur::ticketTransfere((int) $data['newID'], (int) $data['entities_id']));
+            self::sansBloquer('transfere', (int) $data['newID']);
+        }
+    }
+
+    /** Ticket mis à la corbeille. Si c'est une fusion, GLPI vient d'écrire sur le ticket gardé un suivi qui cite celui-ci. */
+    public static function apresSuppression(Ticket $ticket): void
+    {
+        global $DB;
+        $row = $DB->request([
+            'SELECT' => 'items_id',
+            'FROM'   => 'glpi_itilfollowups',
+            'WHERE'  => ['itemtype' => Ticket::class, 'sourceitems_id' => $ticket->getID()],
+            'ORDER'  => 'id DESC',
+            'LIMIT'  => 1,
+        ])->current();
+        if ($row !== null) {
+            self::sansBloquer('fusionne', $ticket->getID(), (int) $row['items_id']);
         }
     }
 
     public static function apresPurge(Ticket $ticket): void
     {
         global $DB;
-        self::sansBloquer(static fn() => PluginControledepartMoteur::ticketPurge($ticket->getID()));
+        self::sansBloquer('supprime', $ticket->getID());
         $DB->delete(PluginControledepartSchema::PREFIX . 'tickets', ['tickets_id' => $ticket->getID()]);
     }
 
-    /** Le ticket est déjà enregistré : une panne d'ici se dit et se journalise, sans casser GLPI. */
-    private static function sansBloquer(callable $action): void
+    /** Suites d'un changement de ticket, sur le moment ou reprises par la tâche automatique. */
+    public static function suivre(string $action, int $tickets_id, int $cible = 0): void
+    {
+        global $DB;
+
+        switch ($action) {
+            case 'rouvert':
+                PluginControledepartMoteur::ticketRouvert($tickets_id);
+                break;
+            case 'transfere':
+                $row = $DB->request(['SELECT' => 'entities_id', 'FROM' => 'glpi_tickets', 'WHERE' => ['id' => $tickets_id]])->current();
+                if ($row !== null) {
+                    PluginControledepartMoteur::ticketTransfere($tickets_id, (int) $row['entities_id']);
+                }
+                break;
+            case 'fusionne':
+                PluginControledepartMoteur::ticketFusionne($tickets_id, $cible);
+                break;
+            case 'supprime':
+                PluginControledepartMoteur::ticketPurge($tickets_id);
+                break;
+        }
+    }
+
+    /** Le ticket est déjà enregistré : ce qui n'a pas pu suivre est repris plus tard, sans casser GLPI. */
+    private static function sansBloquer(string $action, int $tickets_id, int $cible = 0): void
     {
         try {
-            $action();
-        } catch (PluginControledepartRefus $e) {
-            self::message(htmlescape(__('Contrôle départ', 'controledepart') . ' : ' . $e->getMessage()), WARNING);
+            self::suivre($action, $tickets_id, $cible);
         } catch (Throwable $e) {
             PluginControledepartJournal::panne($e);
-            self::message(htmlescape(__('Contrôle départ n\'a pas pu suivre ce changement. Prévenir un administrateur.', 'controledepart')), WARNING);
+            try {
+                PluginControledepartMoteur::aReprendre($action, $tickets_id, $cible);
+                self::message(htmlescape(__('Contrôle départ : les PC de ce ticket seront mis à jour dans quelques minutes.', 'controledepart')), WARNING);
+            } catch (Throwable $again) {
+                PluginControledepartJournal::panne($again);
+                self::message(htmlescape(__('Contrôle départ n\'a pas pu suivre ce changement. Prévenir un administrateur.', 'controledepart')), WARNING);
+            }
         }
     }
 

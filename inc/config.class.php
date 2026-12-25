@@ -224,6 +224,11 @@ class PluginControledepartConfig extends CommonGLPI
         global $DB;
         $DB->delete(PluginControledepartSchema::PREFIX . 'exceptions', ['entities_id' => $entity->getID()]);
         self::$exceptions = null;
+        try {
+            PluginControledepartMoteur::clientSupprime($entity->getID(), (string) $entity->fields['name'], (int) ($entity->input['_replace_by'] ?? 0));
+        } catch (Throwable $e) {
+            PluginControledepartJournal::panne($e);
+        }
     }
 
     // ---- Enregistrement ---------------------------------------------------------------------------------------
@@ -320,6 +325,8 @@ class PluginControledepartConfig extends CommonGLPI
                     'tickets_groupes'    => json_encode($ints($post['tickets_groupes'] ?? [])),
                     'tickets_categories' => json_encode($ints($post['tickets_categories'] ?? [])),
                 ]);
+                // Un type ajouté ou retiré change ce qui attend un responsable.
+                PluginControledepartMoteur::recalculerNiveaux();
                 return [];
 
             case 'feuille':

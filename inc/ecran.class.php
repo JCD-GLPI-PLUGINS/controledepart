@@ -36,6 +36,12 @@ class PluginControledepartEcran
         ];
     }
 
+    /** Un lot ou un ticket peut réunir des PC de plusieurs clients, le temps d'un transfert : seuls ceux du compte sont montrés. */
+    private static function visible(array $f): bool
+    {
+        return Session::haveAccessToEntity((int) $f['entities_id']);
+    }
+
     /** Une fiche prête à être montrée : libellés, décision, adresses. */
     public static function resume(array $f): array
     {
@@ -81,8 +87,10 @@ class PluginControledepartEcran
             'lot'       => $lot === null ? null : $lot + ['url' => PluginControledepartLot::getFormURLWithID((int) $lot['id']), 'nb' => $peers],
             'controles' => $checks,
             'bons'      => PluginControledepartBon::pourFiche((int) $f['id']),
+            'comparaisons' => PluginControledepartBon::comparaisons(),
             'ticket'    => (int) $f['tickets_id'] > 0 ? Ticket::getFormURLWithID((int) $f['tickets_id']) : '',
-            'materiel'  => $f['itemtype'] !== '' && is_a($f['itemtype'], CommonDBTM::class, true) ? $f['itemtype']::getFormURLWithID((int) $f['items_id']) : '',
+            'materiel'  => $f['itemtype'] !== '' && is_a($f['itemtype'], CommonDBTM::class, true) && (new $f['itemtype']())->can((int) $f['items_id'], READ)
+                ? $f['itemtype']::getFormURLWithID((int) $f['items_id']) : '',
             'par_lot'   => $byLot,
             'a_decider' => $waits && !$byLot && $boss,
             'le_mien'   => (int) $f['users_id_tech'] === $data['moi'],
@@ -96,7 +104,10 @@ class PluginControledepartEcran
                 'annuler_depart'     => $boss && $f['statut'] === 'parti',
                 'sortir_du_lot'      => $boss && $f['active'] && $lot !== null && $lot['genre'] !== 'sav' && $peers > 1,
                 'dossier'            => $data['corriger'] && $f['active'],
+                // Un bon arrive parfois après le départ.
+                'bon'                => $data['corriger'] && $f['statut'] !== 'clos',
                 'client'             => $f['origine'] !== 'sav' || (int) $f['tickets_id'] === 0,
+                'ticket'             => $f['origine'] === 'sav' && (int) $f['tickets_id'] === 0,
                 'feuille_numero'     => (bool) $f['numero_interne'],
                 'feuille_bon'        => PluginControledepartFeuille::peutPartir($f),
             ],
@@ -135,11 +146,13 @@ class PluginControledepartEcran
         $live    = array_filter($rows, static fn(array $f): bool => $f['statut'] !== 'clos');
         $checked = count(array_filter($live, static fn(array $f): bool => in_array($f['statut'], PluginControledepartPassage::CONTROLES, true)));
         $loose   = count(array_filter($live, static fn(array $f): bool => $f['statut'] === 'a_verifier' && (int) $f['tirages_id'] === 0 && (int) $f['niveau_applique'] >= 3));
+        $shown   = array_values(array_filter($rows, self::visible(...)));
 
         return $data + [
             'lot'       => $lot + ['client' => PluginControledepartPassage::client($lot), 'genre_nom' => PluginControledepartLot::genres()[$lot['genre']] ?? '',
                                    'ticket' => (int) $lot['tickets_id'] > 0 ? Ticket::getFormURLWithID((int) $lot['tickets_id']) : ''],
-            'fiches'    => $rows,
+            'fiches'    => $shown,
+            'masques'   => count($rows) - count($shown),
             'demandes'  => $draws,
             'controles' => $checked,
             'presents'  => count($live),
@@ -156,15 +169,16 @@ class PluginControledepartEcran
     public static function ticket(Ticket $ticket): array
     {
         $id    = $ticket->getID();
-        $rows  = array_map(self::resume(...), PluginControledepartDecision::fichesDuTicket($id));
+        $rows  = array_map(self::resume(...), array_values(array_filter(PluginControledepartDecision::fichesDuTicket($id), self::visible(...))));
         $level = PluginControledepartConfig::niveau('sav', (int) $ticket->fields['entities_id']);
+        $none  = PluginControledepartHistorique::lire(['tickets_id' => $id, 'action' => 'aucun_materiel'], 1)[0] ?? null;
         return self::commun() + [
             'tickets_id'  => $id,
             'fiches'      => $rows,
             'niveau'      => $level,
             'ouvert'      => PluginControledepartTicket::estOuvert($id),
             'attendu'     => PluginControledepartTicket::reponseAttendue($id, (int) $ticket->fields['entities_id']) > 0,
-            'sans_materiel' => PluginControledepartTicket::sansMateriel($id),
+            'sans_materiel' => PluginControledepartTicket::sansMateriel($id) ? ($none ?? ['auteur' => '', 'date_creation' => null]) : null,
             'atelier'     => PluginControledepartTicket::estAtelier($id),
             'nouveau'     => PluginControledepartPassage::getFormURL() . '?origine=sav&tickets_id=' . $id,
         ];
@@ -242,23 +256,36 @@ class PluginControledepartEcran
             }
         }
 
+        $more  = [];
+        $kept  = '';
+        $order = PluginControledepartCode::commande($v['commande']);
         if ($f !== null && !$convert) {
-            // Contrôle refait : le client, le bon de commande et le ticket de la fiche restent.
+            // Contrôle refait : le client, le bon de commande et le ticket de la fiche restent. Ce qui lui manquait est complété.
             $origine = (string) $f['origine'];
             $entity  = $f['client_connu'] ? (int) $f['entities_id'] : null;
             $level   = (int) $f['niveau_applique'];
+            if ($origine === 'sav' && (int) $f['tickets_id'] === 0 && $v['origine'] === 'sav' && $v['tickets_id'] > 0) {
+                $entity = (int) PluginControledepartTicket::exiger($v['tickets_id'])->fields['entities_id'];
+                $more   = ['tickets_id' => $v['tickets_id'], 'entities_id' => $entity];
+            } elseif ($entity === null && $v['entities_id'] !== null && Session::haveAccessToEntity($v['entities_id'])) {
+                $entity = $v['entities_id'];
+                $more   = ['entities_id' => $entity];
+            }
+            if (isset($more['entities_id'])) {
+                $level = PluginControledepartConfig::niveau($origine, $entity);
+            }
+            if ($origine === 'neuf' && $f['commande'] === '' && $order !== '') {
+                $more['commande'] = $order;
+            }
+            if (($v['entities_id'] !== null && $v['tickets_id'] === 0 && $entity !== $v['entities_id']) || ($origine === 'neuf' && $order !== '' && $order !== ($more['commande'] ?? $f['commande']))) {
+                $kept = sprintf(__('Ce PC a déjà une fiche en cours : client « %1$s »%2$s. Ce qui vient d\'être tapé n\'est pas repris. Pour changer, ouvrir la fiche.', 'controledepart'),
+                    PluginControledepartPassage::client($f), $f['commande'] !== '' ? sprintf(__(', bon de commande « %s »', 'controledepart'), $f['commande']) : '');
+            }
         } else {
             $origine = $v['origine'];
             $entity  = $v['entities_id'];
             if ($origine === 'sav' && $v['tickets_id'] > 0) {
-                $ticket = new Ticket();
-                if (!$ticket->getFromDB($v['tickets_id']) || !$ticket->can($v['tickets_id'], READ)) {
-                    throw new PluginControledepartRefus(sprintf(__('Le ticket %d n\'existe pas, ou ce compte ne le voit pas. Vérifier son numéro.', 'controledepart'), $v['tickets_id']));
-                }
-                if (!PluginControledepartTicket::estOuvert($v['tickets_id'])) {
-                    throw new PluginControledepartRefus(sprintf(__('Le ticket %d est résolu ou clos. Le rouvrir, ou vérifier son numéro.', 'controledepart'), $v['tickets_id']));
-                }
-                $entity = (int) $ticket->fields['entities_id'];
+                $entity = (int) PluginControledepartTicket::exiger($v['tickets_id'])->fields['entities_id'];
             }
             if ($entity === null) {
                 throw new PluginControledepartRefus($origine === 'sav' ? __('Indiquer le ticket, ou choisir le client.', 'controledepart') : __('Choisir le client.', 'controledepart'));
@@ -274,7 +301,7 @@ class PluginControledepartEcran
 
         $boss     = $level >= 3 && PluginControledepartResponsable::est();
         $material = $f === null && $code !== '' ? PluginControledepartPassage::materielConnu($code) : null;
-        $order    = $f !== null && !$convert ? (string) $f['commande'] : PluginControledepartCode::commande($v['commande']);
+        $order    = $f !== null && !$convert ? (string) ($more['commande'] ?? $f['commande']) : $order;
         $lot      = $origine === 'neuf' && $order !== ''
             ? $DB->request(['FROM' => PluginControledepartLot::getTable(), 'WHERE' => ['cle' => 'C|' . ($entity ?? '?') . '|' . $order]])->current()
             : null;
@@ -295,7 +322,9 @@ class PluginControledepartEcran
                 'client'      => $entity === null ? PluginControledepartPassage::client($f ?? ['client_connu' => 0]) : PluginControledepartConfig::client($entity),
                 'entities_id' => $entity,
                 'commande'    => $order,
-                'tickets_id'  => $f !== null && !$convert ? (int) $f['tickets_id'] : ($origine === 'sav' ? $v['tickets_id'] : 0),
+                'tickets_id'  => $f !== null && !$convert ? (int) ($more['tickets_id'] ?? $f['tickets_id']) : ($origine === 'sav' ? $v['tickets_id'] : 0),
+                'complements' => $more,
+                'garde'       => $kept,
                 'niveau'      => $level,
                 'marque'      => $typed('marque') ?: ($f['marque'] ?? '') ?: ($material['marque'] ?? ''),
                 'modele'      => $typed('modele') ?: ($f['modele'] ?? '') ?: ($material['modele'] ?? ''),
@@ -341,10 +370,11 @@ class PluginControledepartEcran
     {
         global $DB;
 
-        $found = PluginControledepartCode::reconnaitre($brut);
+        // Cherché chez les clients visibles seulement : le même bon de commande chez un autre client ne gêne pas.
+        $found = PluginControledepartCode::reconnaitre($brut, true);
         $rows  = [];
         if ($found['fiches'] !== []) {
-            foreach ($DB->request(['FROM' => PluginControledepartPassage::getTable(), 'WHERE' => ['id' => $found['fiches']] + getEntitiesRestrictCriteria(PluginControledepartPassage::getTable()), 'ORDER' => 'id']) as $row) {
+            foreach ($DB->request(['FROM' => PluginControledepartPassage::getTable(), 'WHERE' => ['id' => $found['fiches']], 'ORDER' => 'id']) as $row) {
                 $rows[] = self::resume($row);
             }
         }
