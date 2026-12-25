@@ -24,7 +24,8 @@ aucune dépendance ajoutée.
 | `inc/lot.class.php`, `inc/averifier.class.php` | Le lot, et la page « À vérifier » (une vue SQL, une ligne par PC seul ou par lot) |
 | `inc/ticket.class.php` | Onglet du ticket, crochets sur `Ticket` et `ITILSolution` |
 | `inc/notificationtargetpassage.class.php` | Les cinq mails |
-| `inc/relance.class.php` | Tâche automatique `relance` : demandes oubliées, puis rappel groupé |
+| `inc/relance.class.php` | Tâche automatique `relance` : tickets à reprendre, demandes oubliées, puis rappel groupé |
+| `inc/bon.class.php` | Bons de livraison rattachés, comparaison du numéro de série et du texte d'un bon |
 | `inc/liaison.class.php`, `inc/correspondance.class.php` | Clés des outils reliés, techniciens de Socle |
 | `inc/ecran.class.php` | Prépare les données des pages. N'écrit jamais |
 | `front/action.php` | Toutes les actions, en POST, une par bouton |
@@ -42,6 +43,9 @@ table, et sa règle de singulier transforme « fiches » en « fich ».
 - L'état d'une fiche ne se change jamais par l'API de GLPI ni par une action de masse : `prepareInputForAdd` et
   `prepareInputForUpdate` refusent.
 - L'historique s'ajoute, il ne se modifie pas.
+- Un changement de ticket n'échoue jamais à cause du plugin : ce qui n'a pas pu suivre va dans `reprises`.
+- `locales/en_GB.mo` est vide, et doit rester : sans aucun fichier de langue, GLPI cherche la traduction à chaque texte et les listes
+  deviennent très lentes.
 - Une adresse (GET) ne change jamais rien.
 
 ## Les états

@@ -36,6 +36,12 @@ php .github/ci/test_moteur.php /chemin/vers/glpi lots sav   # deux parties
 | `depart` | Départ, départ annulé, départ non contrôlé, départ forcé, nouveau passage |
 | `tickets` | Résolution bloquée (écran, solution, règle), réouverture, transfert, suppression, tickets d'atelier |
 | `relance` | Rappel groupé, demande oubliée |
+| `savlot` | Ticket à plusieurs PC, rapport régénéré, SAV rattaché après coup, PC inconnu forcé |
+| `lots2` | Lots faits à la main, départ partiel, lots réunis, niveaux mêlés, types de matériel changés, fiche fermée qui part |
+| `suppressions` | Client supprimé ou remplacé, groupe des responsables, ordinateur supprimé |
+| `tickets2` | Fusion, corbeille, reprise par la tâche automatique, compteur du niveau 3, interface simplifiée |
+| `recherche` | Filtres (dont « sauf »), droits sur les refus, contenu et destinataires des rappels |
+| `bons` | Comparaison du numéro de série et du bon |
 
 ## Avant de livrer
 

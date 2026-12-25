@@ -9,11 +9,14 @@ nav_order: 5
 | Ce qui se passe | À vérifier |
 |---|---|
 | Le menu **Contrôle départ** n'apparaît pas | Le droit **Contrôles : Lecture** du profil, puis se reconnecter |
-| Personne ne peut valider | **Réglages → Responsables** : la ligne « Responsables aujourd'hui » |
+| Personne ne peut valider, ou « Aucun responsable actif » | **Réglages → Responsables** : la ligne « Responsables aujourd'hui ». Un compte désactivé ou un groupe vidé n'y est plus |
+| Le groupe des responsables ne se supprime pas | C'est le dernier : en choisir un autre dans **Réglages → Responsables**, puis recommencer |
 | Les niveaux 3 et 4 sont refusés | Aucun responsable n'est choisi |
 | Aucun mail | Les notifications de GLPI sont actives, le compte a une adresse, le modèle est actif dans **Configuration → Notifications** |
 | Pas de rappel | La tâche automatique `relance`, et l'heure : le rappel attend les heures d'ouverture du calendrier de l'entité |
 | Un ticket ne se résout pas | L'onglet **Contrôle départ** du ticket donne le PC en cause |
+| Un ticket « En attente » ne se résout plus tout seul | Un de ses PC n'est pas validé : le délai automatique de GLPI est arrêté pour ce ticket, et c'est écrit dans son historique |
+| Un client a été supprimé de GLPI | Ses PC passent au client choisi en remplacement. Sans remplacement, ils sont « à compléter », avec l'ancien nom sur la fiche |
 | Un PC est chez le mauvais client | **Corriger le client ou le modèle**, sur la fiche |
 | « Client à compléter » | L'outil relié a envoyé un client inconnu de GLPI : un responsable le choisit sur la page du lot ou de la fiche |
 

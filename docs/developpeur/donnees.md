@@ -22,6 +22,7 @@ Toutes les tables sont décrites dans `inc/schema.class.php`, avec le préfixe `
 | `numeros` | Compteur des numéros internes `G-000001` |
 | `liaisons`, `correspondances` | Clés (empreinte SHA-256 seulement), techniciens de Socle |
 | `envois`, `appels` | Envois déjà reçus, et nombre d'appels par minute |
+| `reprises` | Changements de ticket à refaire : la tâche automatique les reprend quand le moteur était occupé ou en panne |
 | `averifiers` | Une **vue** : ce que montre la page « À vérifier » |
 
 ## Réglages

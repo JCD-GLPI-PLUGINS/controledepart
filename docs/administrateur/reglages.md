@@ -44,11 +44,11 @@ Les choix proposés au responsable. **Précision obligatoire** demande une phras
 
 - PC à regarder dans un lot de neufs : un minimum, ou un pourcentage s'il donne plus, ou tous.
 - Rappel aux responsables après 2 heures d'attente, pendant les heures du calendrier de l'entité. Un seul mail pour tout ce qui
-  attend.
+  attend. Un responsable limité à certains clients ne reçoit que les leurs.
 
 ## Matériel et tickets
 
-- **Matériel concerné** : un type décoché ne demande pas de validation. Le contrôle est gardé.
+- **Matériel concerné** : un type décoché ne demande pas de validation. Le contrôle est gardé. Les PC en attente suivent aussitôt.
 - **Libellé du client** : le nom de l'entité, son commentaire, ou les deux.
 - **Faux numéros de série** : ceux à refuser en plus de la liste d'origine, un par ligne.
 - **Tickets d'atelier** (facultatif) : les groupes ou les catégories de tickets de l'atelier. Remplir ce réglage permet de

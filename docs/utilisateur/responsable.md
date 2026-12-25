@@ -37,6 +37,7 @@ de ne pas attendre : les PC suivants seront à vérifier à part.
 ## Plusieurs PC dans un ticket
 
 Chaque PC **ouvert** est regardé. Pour un PC non ouvert, la liste du technicien suffit : il est validé dans le même clic.
+Un PC prêt se valide aussi seul, sur sa fiche, sans attendre les autres du ticket.
 
 ## Forcer un départ
 
@@ -45,6 +46,9 @@ Chaque PC **ouvert** est regardé. Pour un PC non ouvert, la liste du technicien
 Le PC doit partir sans validation : **Forcer le départ**, avec un motif et une phrase. Les autres responsables sont
 prévenus, et le départ est compté à part dans le suivi.
 
+**Le PC n'a pas encore de fiche ?** **Nouveau contrôle**, scanner son numéro, puis **Forcer le départ** en bas de la liste. La fiche est
+créée en même temps, sans réponses.
+
 ## Les autres actions
 
 | Action | Quand |
@@ -52,6 +56,6 @@ prévenus, et le départ est compté à part dans le suivi.
 | **Annuler la validation** | Un doute après coup. Le PC est de nouveau à vérifier |
 | **Fermer sans départ** | Le PC reste sur place, est mis au rebut… |
 | **Annuler le départ** | Client absent : le PC est revenu. Il reprend son état d'avant |
-| **Corriger le client**, **le numéro** | Une erreur de saisie. Changer le numéro demande un nouveau contrôle |
+| **Corriger le client**, **le numéro** | Une erreur de saisie. Changer le numéro demande un nouveau contrôle. Sur la page d'un lot, **Corriger le client** vaut pour tous ses PC |
 
 Tout est gardé dans l'onglet **Historique** : qui, quand, quoi, pourquoi.

@@ -482,7 +482,7 @@ $parties['lots'] = static function () use ($num, $neuf, $client, $autre, $niveau
     $login('responsable.a');
     Moteur::completerClient($old, $client);
     Essais::vrai((int) $lire($a)['client_connu'] === 1 && $lot($a)['cle'] === "C|$client|$bc" && (int) $lot($a)['quantite'] === 2, 'client complété : vrai lot, même quantité', $lot($a));
-    Essais::egal(0, countElementsInTable($table, ['id' => $old]), 'l\'ancien lot vide disparaît');
+    Essais::egal([1, $old], [countElementsInTable($table, ['commande' => $bc]), (int) $lot($a)['id']], 'client complété : le même lot, pas un deuxième');
     Essais::egal(2, count($tirage($a)), 'la demande suit les PC');
 
     // Vérifier ceux qui sont là, avant la fin.
@@ -694,6 +694,408 @@ $parties['relance'] = static function () use ($num, $neuf, $sav, $ticket, $clien
     Essais::egal(0, (int) $lire($c)['tirages_id'], '« d\'autres PC suivent » : pas encore demandé');
     $DB->update(Fiche::getTable(), ['date_controle' => date('Y-m-d H:i:s', time() - 3 * HOUR_TIMESTAMP)], ['id' => $c['id']]);
     Essais::egal(2, $mails('demande', $run), 'demande oubliée : envoyée');
+};
+
+// ---- SAV à plusieurs PC -------------------------------------------------------------------------------------------
+
+$parties['savlot'] = static function () use ($num, $sav, $neuf, $ticket, $client, $niveaux, $login, $admin, $etat, $lire, $ok, $motif, $user, $DB): void {
+    $niveaux(4, 4);
+    $login('technicien.a');
+    $t = $ticket($client);
+    $a = $sav($num('A'), $t);
+    $b = $sav($num('B'), $t, ['reponses' => $ok('sav', 'portable', ['batterie' => 'Usée'])]);
+    Essais::egal(['a_verifier', 'en_preparation'], [$etat($a), $etat($b)], 'un PC prêt, l\'autre non');
+    $login('responsable.a');
+    Essais::egal(1, Moteur::valider((int) $a['id'], 0, []), 'le PC prêt se valide sans attendre l\'autre');
+    Essais::vrai(!Decision::pourPlusieurs(Decision::fichesDuTicket($t))['autorise'], 'le ticket attend le second');
+
+    // Un rapport régénéré par une autre personne ne casse pas la validation.
+    foreach (['technicien.b', 'responsable.b'] as $name) {
+        $login($name);
+        $sav($a['code'], $t, ['source' => 'rapport']);
+        Essais::egal('valide', $etat($a), "rapport régénéré par $name : la validation reste");
+    }
+    $sav($a['code'], $t, ['source' => 'rapport', 'reponses' => []]);
+    Essais::egal('valide', $etat($a), 'rapport sans aucune réponse reçue : rien ne change');
+
+    // Fiche SAV créée sans ticket, complétée ensuite : le ticket est alors tenu.
+    $login('technicien.a');
+    $c = Moteur::controler(['code' => $num('C'), 'origine' => 'sav', 'entities_id' => $client, 'type_appareil' => 'portable', 'type_sortie' => 'normal', 'pc_ouvert' => 0,
+                            'reponses' => $ok('sav'), 'source' => 'glpi']);
+    $u = $ticket($client);
+    $sav($c['code'], $u);
+    Essais::egal([$u, 1], [(int) $lire($c)['tickets_id'], count(Decision::ticket($u)['bloquants'])], 'SAV sans ticket, puis rattaché : le ticket est bloqué');
+
+    // Numéro corrigé : ce que Socle a fait, ou devait faire, valait pour l'ancien numéro.
+    $DB->update(Fiche::getTable(), ['socle_attendu' => 1, 'socle_ok' => 1, 'socle_ts' => 5], ['id' => $c['id']]);
+    Moteur::changerNumero((int) $c['id'], $num('D'));
+    $f = $lire($c);
+    Essais::egal([null, 0, null, 'en_preparation'], [$f['socle_ok'], (int) $f['socle_attendu'], $f['socle_ts'], $f['statut']], 'numéro corrigé : contrôle de Socle oublié');
+    $sav($f['code'], $u);
+    Essais::egal('a_verifier', $etat($c), 'liste refaite : le PC attend un responsable, pas Socle');
+
+    // PC inconnu au moment du départ : créé et forcé, sans réponses inventées.
+    Essais::refuse(static fn() => Moteur::creerEtForcer(['code' => $num('E'), 'origine' => 'neuf', 'entities_id' => $client], 'Autre', 'x'), 'le technicien ne crée pas une fiche forcée', 'responsable');
+    $login('responsable.a');
+    Essais::refuse(static fn() => Moteur::creerEtForcer(['code' => $num('E'), 'origine' => 'neuf', 'entities_id' => $client], 'Autre', ''), 'forcer sans précision');
+    $id = Moteur::creerEtForcer(['code' => $num('E'), 'origine' => 'neuf', 'entities_id' => $client, 'type_appareil' => 'fixe'], 'Autre', 'Préparé avant la mise en place');
+    $f  = Moteur::fiche($id);
+    Essais::egal(['force', 'fixe', 0], [$f['statut'], $f['type_appareil'], count(Fiche::controles($id))], 'créée et forcée, sans contrôle');
+};
+
+// ---- Lots : corrections, départs partiels, PC de plusieurs niveaux --------------------------------------------------
+
+$parties['lots2'] = static function () use ($num, $neuf, $client, $autre, $niveaux, $login, $etat, $lire, $mails, $motif, $tirage, $ids, $DB, $ok): void {
+    $lot  = static fn(array $f): array => Moteur::lot((int) Moteur::fiche((int) $f['id'])['plugin_controledepart_lots_id']);
+    $serie = static function (int $n, string $bc, array $more = []) use ($neuf, $num, $client): array {
+        $rows = [];
+        for ($i = 0; $i < $n; $i++) {
+            $rows[] = $neuf($num('L'), $client, $more + ['commande' => $bc]);
+        }
+        return $rows;
+    };
+    $niveaux(4, 4);
+
+    // Regroupés à la main après être sortis de leur lot : ils y restent, et seule la part réglée est à regarder.
+    $login('technicien.a');
+    $bc   = 'BC' . $num('R');
+    $rows = $serie(12, $bc, ['quantite' => 12]);
+    $login('responsable.a');
+    $out  = array_slice($rows, 0, 10);
+    foreach ($out as $f) {
+        Moteur::sortirDuLot((int) $f['id']);
+    }
+    $main = Moteur::regrouper($ids($out), '');
+    $look = array_filter($tirage($out[0]), static fn(array $f): bool => (bool) $f['a_regarder']);
+    Essais::vrai(count($tirage($out[0])) === 10 && count($look) >= 2 && count($look) < 10, 'lot fait à la main : une part à regarder, pas tous', count($look));
+    Moteur::refuser((int) array_values($look)[0]['id'], $motif('Écran'));
+    $login('technicien.a');
+    foreach ($out as $f) {
+        $neuf($f['code'], $client);
+    }
+    Essais::egal([$main, 10], [(int) $lire($out[3])['plugin_controledepart_lots_id'], count($tirage($out[0]))], 'contrôle refait : les PC restent dans le lot fait à la main');
+
+    // Un PC change de client : il ne reste pas dans le lot de l'ancien client, et le compte suit.
+    Moteur::modifierDossier((int) $out[0]['id'], ['entities_id' => $autre]);
+    Essais::egal([true, 9], [(int) $lire($out[0])['plugin_controledepart_lots_id'] !== $main, (int) Moteur::lot($main)['quantite']], 'client changé : sorti du lot fait à la main');
+
+    // Lot terminé : un bon de commande corrigé fait baisser le compte.
+    $rows = $serie(3, 'BC' . $num('S'));
+    $id   = (int) $lot($rows[0])['id'];
+    Moteur::terminerLot($id);
+    Moteur::modifierDossier((int) $rows[2]['id'], ['commande' => 'BC' . $num('S')]);
+    Essais::egal([2, 2], [(int) Moteur::lot($id)['quantite'], count(Moteur::fichesDuLot($id))], 'lot terminé : un PC parti ailleurs n\'est plus attendu');
+
+    // Complément puis retrait : jamais sous le nombre de PC présents.
+    $rows = $serie(2, $bc = 'BC' . $num('T'), ['quantite' => 2]);
+    $more = $serie(1, $bc)[0];
+    $id   = (int) $lot($more)['id'];
+    $login('responsable.a');
+    Moteur::sortirDuLot((int) $more['id']);
+    Essais::egal(2, (int) Moteur::lot($id)['quantite'], 'complément retiré : deux PC attendus, deux présents');
+
+    // Client complété alors que des PC sont déjà partis.
+    $login('technicien.a');
+    $rows = [];
+    $bc   = 'BC' . $num('U');
+    for ($i = 0; $i < 4; $i++) {
+        $rows[] = $neuf($num('U'), $client, ['commande' => $bc, 'quantite' => 4, 'entities_id' => null]);
+    }
+    $login('responsable.a');
+    Moteur::valider(0, (int) $lire($rows[0])['tirages_id'], $ids($tirage($rows[0])));
+    Moteur::enregistrerSortie($ids(array_slice($rows, 0, 2)), []);
+    $id = (int) $lot($rows[3])['id'];
+    Moteur::completerClient($id, $client);
+    $d = Decision::pourPlusieurs(Moteur::fichesDuLot((int) $lot($rows[3])['id']), (int) $lot($rows[3])['quantite']);
+    Essais::egal([true, 2, 2], [$d['autorise'], $d['total'], $d['valides']], 'client complété après un départ partiel : les deux PC restants partent');
+    Essais::egal([$client, 1], [(int) $lire($rows[0])['entities_id'], (int) $lire($rows[0])['client_connu']], 'les PC partis suivent leur client');
+
+    // Même bon de commande déjà ouvert chez le bon client : les deux lots se réunissent.
+    $login('technicien.a');
+    $bc = 'BC' . $num('V');
+    $a  = $neuf($num('V'), $client, ['commande' => $bc, 'quantite' => 3]);
+    $b  = $neuf($num('V'), $client, ['commande' => $bc, 'entities_id' => null]);
+    Moteur::completerClient((int) $lot($b)['id'], $client);
+    Essais::egal([(int) $lot($a)['id'], 3], [(int) $lot($b)['id'], (int) $lot($b)['quantite']], 'lots réunis, quantité gardée');
+
+    // Client corrigé PC par PC sur un lot complet : la demande repart.
+    $rows = $serie(2, 'BC' . $num('W'), ['quantite' => 2]);
+    Moteur::completerClient((int) $lot($rows[0])['id'], $autre);
+    Essais::egal([2, $autre, 'a_verifier'], [(int) $lot($rows[1])['quantite'], (int) $lot($rows[1])['entities_id'], $etat($rows[1])], 'client du lot corrigé : même quantité, demande gardée');
+
+    // Niveaux 3 et 4 dans le même lot.
+    $niveaux(3, 3);
+    $bc = 'BC' . $num('X');
+    $a  = $neuf($num('X'), $client, ['commande' => $bc]);
+    $niveaux(4, 4);
+    $b = $neuf($num('X'), $client, ['commande' => $bc, 'quantite' => 2]);
+    $d = Decision::pourPlusieurs(Moteur::fichesDuLot((int) $lot($b)['id']), 2);
+    Essais::egal([false, 4], [$d['autorise'], $d['niveau']], 'niveaux 3 et 4 : le PC de niveau 4 bloque');
+    $login('responsable.a');
+    Moteur::forcer([(int) $b['id']], 'Autre', 'x');
+    $d = Decision::pourPlusieurs(Moteur::fichesDuLot((int) $lot($b)['id']), 2);
+    Essais::egal([true, true], [$d['autorise'], $d['avertissement']], 'il ne reste que du niveau 3 : autorisé avec un avertissement');
+
+    // Bon de commande scanné : seulement les PC encore dans le lot.
+    $login('technicien.a');
+    $rows = $serie(3, $bc = 'BC' . $num('Y'), ['quantite' => 3]);
+    $login('responsable.a');
+    Moteur::sortirDuLot((int) $rows[0]['id']);
+    $r = Code::reconnaitre($bc);
+    Essais::egal([[(int) $rows[1]['id'], (int) $rows[2]['id']], false], [$r['fiches'], $r['ambigu']], 'bon de commande : les PC de son lot');
+
+    // Types concernés changés : les fiches suivent dans les deux sens.
+    $login('technicien.a');
+    $f = $neuf($num('Z'), $client);
+    Essais::egal([], Reglages::saveSection('materiel', ['types_concernes' => ['fixe']]), 'types concernés enregistrés');
+    Essais::egal('controle', $etat($f), 'type retiré : plus de validation');
+    Reglages::saveSection('materiel', ['types_concernes' => Reglages::TYPES]);
+    Essais::egal('a_verifier', $etat($f), 'type remis : validation demandée');
+
+    // Fiche fermée, et le PC part quand même.
+    $login('responsable.a');
+    Moteur::clore((int) $f['id'], 'Créée par erreur');
+    $r = null;
+    Essais::egal(2, $mails('non_controle', static function () use (&$r, $f): void { $r = Moteur::enregistrerSortie([(int) $f['id']], []); }), 'départ d\'une fiche fermée : responsables prévenus');
+    Essais::egal([[(int) $f['id']], [(int) $f['id']], 'clos', 1], [$r['partis'], $r['non_autorises'], $etat($f), (int) $lire($f)['depart_non_controle']], 'départ d\'une fiche fermée : enregistré, fiche toujours fermée');
+    Essais::egal([(int) $f['id']], Moteur::enregistrerSortie([(int) $f['id']], [])['deja'], 'et pas deux fois');
+};
+
+// ---- Client supprimé, groupe supprimé --------------------------------------------------------------------------------
+
+$parties['suppressions'] = static function () use ($num, $neuf, $sav, $ticket, $entity, $niveaux, $login, $admin, $etat, $lire, $groups_id, $suite, $DB): void {
+    $niveaux(4, 4);
+    foreach ([false, true] as $remplace) {
+        $admin();
+        [$old, $new] = [$entity('Client fermé ' . (int) $remplace), $entity('Client repreneur ' . (int) $remplace)];
+        $admin();
+        $bc = 'BC' . $num('A');
+        $a  = $neuf($num('A'), $old, ['commande' => $bc, 'quantite' => 2]);
+        $b  = $neuf($num('A'), $old);
+        $g  = $neuf($num('A'), $old);
+        Moteur::enregistrerSortie([(int) $g['id']], []);
+        $_SESSION['MESSAGE_AFTER_REDIRECT'] = [];
+        (new Entity())->delete(['id' => $old] + ($remplace ? ['_replace_by' => $new] : []), true);
+        $what = $remplace ? 'client remplacé' : 'client supprimé';
+        Essais::egal(0, countElementsInTable('glpi_entities', ['id' => $old]), "$what : supprimé dans GLPI");
+        $admin();
+        $f = $lire($a);
+        Essais::egal($remplace ? [$new, 1, "C|$new|$bc"] : [Fiche::entiteParDefaut(), 0, "C|?|$bc"],
+            [(int) $f['entities_id'], (int) $f['client_connu'], Moteur::lot((int) $f['plugin_controledepart_lots_id'])['cle']], "$what : la fiche et son lot suivent");
+        Essais::egal(2, (int) Moteur::lot((int) $f['plugin_controledepart_lots_id'])['quantite'], "$what : quantité gardée");
+        Essais::egal($remplace ? $new : Fiche::entiteParDefaut(), (int) $lire($b)['entities_id'], "$what : PC sans lot");
+        Essais::egal(['parti', $remplace ? $new : Fiche::entiteParDefaut()], [$etat($g), (int) $lire($g)['entities_id']], "$what : PC déjà parti");
+        Essais::vrai((new Fiche())->can((int) $a['id'], READ), "$what : fiche lisible");
+        if (!$remplace) {
+            Essais::vrai(str_contains((string) $f['client_nom'], 'Client fermé'), 'ancien nom du client gardé', $f['client_nom']);
+        }
+        Essais::egal(0, countElementsInTable(Fiche::getTable(), ['entities_id' => $old]) + countElementsInTable(PluginControledepartLot::getTable(), ['entities_id' => $old]), "$what : rien d'orphelin");
+        Essais::vrai(!str_contains(json_encode($_SESSION['MESSAGE_AFTER_REDIRECT'] ?? []), 'propres boutons'), "$what : aucun message parasite", $_SESSION['MESSAGE_AFTER_REDIRECT'] ?? []);
+    }
+
+    // Le groupe des derniers responsables ne se supprime pas ; un remplaçant prend sa place.
+    $group = new Group();
+    $_SESSION['MESSAGE_AFTER_REDIRECT'] = [];
+    Essais::vrai(!$group->delete(['id' => $groups_id], true) && countElementsInTable('glpi_groups', ['id' => $groups_id]) === 1, 'groupe des responsables : suppression refusée');
+    Essais::vrai(str_contains(json_encode($_SESSION['MESSAGE_AFTER_REDIRECT'], JSON_UNESCAPED_UNICODE), 'autre groupe'), 'le message dit quoi faire');
+    $_SESSION['MESSAGE_AFTER_REDIRECT'] = [];
+    $extra = (int) $group->add(['name' => "Atelier $suite", 'entities_id' => 0, 'is_recursive' => 1]);
+    $by    = (int) (new Group())->add(['name' => "Repreneur $suite", 'entities_id' => 0, 'is_recursive' => 1]);
+    Reglages::set(['groupes' => json_encode([$groups_id, $extra]), 'tickets_groupes' => json_encode([$extra])]);
+    Essais::vrai((new Group())->delete(['id' => $extra, '_replace_by' => $by], true), 'autre groupe : supprimé');
+    Essais::egal([[$groups_id, $by], [$by]], [Reglages::getList('groupes'), Reglages::getList('tickets_groupes')], 'réglages : le groupe repreneur prend la place');
+    Reglages::set(['groupes' => json_encode([$groups_id]), 'tickets_groupes' => '[]']);
+    Essais::vrai(!Responsable::manque(), 'il y a des responsables');
+    Reglages::set(['groupes' => json_encode([$by])]);
+    Essais::vrai(Responsable::manque(), 'groupe vide au niveau 4 : alerte');
+    Reglages::set(['groupes' => json_encode([$groups_id])]);
+
+    // Ordinateur supprimé : pas de lien mort.
+    $serial = $num('M');
+    $pc     = (int) (new Computer())->add(['name' => 'PC', 'serial' => $serial, 'entities_id' => 0]);
+    $f      = $neuf($serial, 0);
+    Essais::vrai(PluginControledepartEcran::fiche($lire($f))['materiel'] !== '', 'ordinateur connu : lien');
+    (new Computer())->delete(['id' => $pc], true);
+    Essais::egal('', PluginControledepartEcran::fiche($lire($f))['materiel'], 'ordinateur supprimé : plus de lien');
+};
+
+// ---- Tickets : fusion, reprise, client connecté, tâche automatique -----------------------------------------------------
+
+$parties['tickets2'] = static function () use ($num, $sav, $ticket, $client, $autre, $niveaux, $login, $admin, $etat, $lire, $DB, $prefix, $suite): void {
+    $niveaux(4, 4);
+    $statut  = static fn(int $id): int => (int) $DB->request(['FROM' => 'glpi_tickets', 'WHERE' => ['id' => $id]])->current()['status'];
+    $message = static function (): string {
+        $text = json_encode($_SESSION['MESSAGE_AFTER_REDIRECT'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $_SESSION['MESSAGE_AFTER_REDIRECT'] = [];
+        return $text;
+    };
+    $admin();
+    [$a, $b] = [$ticket($client), $ticket($client)];
+    $f       = $sav($num('A'), $a);
+    $status  = [];
+    Ticket::merge($b, [$a], $status, ['link_type' => 0, 'append_actors' => [], 'followups' => false, 'tasks' => false, 'documents' => false]);
+    Essais::egal([0 => $b, 1 => 1], [(int) $lire($f)['tickets_id'], countElementsInTable('glpi_tickets', ['id' => $a, 'is_deleted' => 1])], 'tickets fusionnés : la fiche passe sur le ticket gardé');
+    $message();
+    Essais::vrai(!(new Ticket())->update(['id' => $b, 'status' => Ticket::SOLVED]) && $statut($b) !== Ticket::SOLVED, 'le ticket gardé est bloqué à son tour');
+    Essais::egal('T|' . $b, Moteur::lot((int) $lire($f)['plugin_controledepart_lots_id'])['cle'], 'lot du ticket gardé');
+
+    // Simple corbeille : rien ne bouge.
+    $c = $ticket($client);
+    $g = $sav($num('B'), $c);
+    (new Ticket())->delete(['id' => $c]);
+    Essais::egal($c, (int) $lire($g)['tickets_id'], 'corbeille : la fiche reste sur son ticket');
+
+    // Un changement que le plugin n'a pas pu suivre est repris par la tâche automatique.
+    $d = $ticket($client);
+    $h = $sav($num('C'), $d);
+    $login('responsable.a');
+    Moteur::valider((int) $h['id'], 0, []);
+    Moteur::aReprendre('rouvert', $d);
+    Essais::egal(['valide', 1], [$etat($h), Moteur::reprendreTickets()], 'reprise notée puis faite');
+    Essais::egal(['en_preparation', 0], [$etat($h), countElementsInTable($prefix . 'reprises')], 'ticket rouvert repris : à recontrôler');
+
+    // Niveau 3 : compté seulement si GLPI a vraiment résolu le ticket.
+    $admin();
+    $niveaux(3, 3);
+    $e = $ticket($client);
+    $i = $sav($num('D'), $e);
+    $message();
+    $solution = new ITILSolution();
+    (new Ticket())->update(['id' => $e, 'name' => 'Sans changement d\'état']);
+    Essais::egal(0, (int) $lire($i)['aurait_bloque'], 'autre modification : rien de compté');
+    $solution->add(['itemtype' => 'Ticket', 'items_id' => $e, 'content' => 'Réparé']);
+    Essais::egal([1, 1], [(int) $lire($i)['aurait_bloque'], countElementsInTable($prefix . 'evenements', ['fiches_id' => $i['id'], 'action' => 'aurait_bloque'])], 'solution : compté une fois');
+    Essais::vrai(str_contains($message(), 'aurait été bloqué'), 'solution : averti');
+    $niveaux(4, 4);
+
+    // Client connecté à l'interface simplifiée : ni PC, ni nom, ni motif, et aucune trace.
+    $k = $ticket($client);
+    $j = $sav($num('E'), $k);
+    $message();
+    $avant = $_SESSION['glpiactiveprofile']['interface'];
+    $_SESSION['glpiactiveprofile']['interface'] = 'helpdesk';
+    $nb = countElementsInTable($prefix . 'evenements', ['fiches_id' => $j['id']]);
+    (new Ticket())->update(['id' => $k, 'status' => Ticket::SOLVED]);
+    Essais::vrai($statut($k) !== Ticket::SOLVED && $_SESSION['MESSAGE_AFTER_REDIRECT'] === [], 'interface simplifiée : bloqué, sans rien dire du contrôle', $_SESSION['MESSAGE_AFTER_REDIRECT']);
+    $_SESSION['glpiactiveprofile']['interface'] = $avant;
+    Essais::egal($nb, countElementsInTable($prefix . 'evenements', ['fiches_id' => $j['id']]), 'interface simplifiée : aucune trace');
+
+    // « Aucun matériel concerné » répondu par erreur.
+    $l = $ticket($client);
+    Lien::declarerSansMateriel($l);
+    Essais::vrai(Lien::sansMateriel($l), 'réponse gardée');
+    Lien::annulerSansMateriel($l);
+    Essais::vrai(!Lien::sansMateriel($l), 'réponse annulée');
+    Essais::refuse(static fn() => Lien::annulerSansMateriel($l), 'annuler deux fois', 'déjà annulée');
+};
+
+// ---- Recherche et rappels ---------------------------------------------------------------------------------------------
+
+$parties['recherche'] = static function () use ($num, $neuf, $sav, $ticket, $client, $autre, $niveaux, $login, $admin, $lire, $mails, $techA, $techB, $respA, $respB, $user, $groups_id, $entity, $DB, $ok, $suite): void {
+    $niveaux(4, 4);
+    $DB->update(Fiche::getTable(), ['statut' => 'clos', 'code_actif' => null], ['statut' => Fiche::ACTIFS]);
+    $nb = static function (string $class, array $criteria): int {
+        $data = Search::getDatas($class, ['criteria' => $criteria, 'reset' => 'reset', 'is_deleted' => 0, 'start' => 0]);
+        return (int) ($data['data']['totalcount'] ?? -1);
+    };
+    $login('technicien.a');
+    $bc = 'BC' . $num('A');
+    $a  = $neuf($num('A'), $client, ['commande' => $bc, 'quantite' => 2]);
+    $login('technicien.b');
+    $b = $neuf($num('A'), $client, ['commande' => $bc, 'type_appareil' => 'fixe', 'reponses' => $ok('neuf', 'fixe')]);
+    $admin();
+    $tout = countElementsInTable(Fiche::getTable());
+    $crit = static fn(int $field, string $type, $value, string $link = 'AND'): array => [['link' => $link, 'field' => $field, 'searchtype' => $type, 'value' => $value]];
+    Essais::egal([2, $tout - 2, $tout - 2, 2], [
+        $nb(Fiche::class, $crit(3, 'equals', 'actives')), $nb(Fiche::class, $crit(3, 'notequals', 'actives')),
+        $nb(Fiche::class, $crit(3, 'equals', 'actives', 'AND NOT')), $nb(Fiche::class, $crit(3, 'notequals', 'actives', 'AND NOT')),
+    ], 'état « En cours » : est, n\'est pas, sauf, sauf n\'est pas');
+
+    $vue = PluginControledepartAverifier::class;
+    Essais::egal([1, 1, 1, 0], [$nb($vue, []), $nb($vue, $crit(11, 'equals', $techA)), $nb($vue, $crit(11, 'equals', $techB)), $nb($vue, $crit(11, 'equals', $respA))], '« À vérifier » : lot trouvé par chacun de ses techniciens');
+    Essais::egal([1, 1, 0, 0], [$nb($vue, $crit(7, 'equals', 'portable')), $nb($vue, $crit(7, 'equals', 'fixe')), $nb($vue, $crit(7, 'equals', 'tablette')), $nb($vue, $crit(7, 'notequals', 'fixe'))], '« À vérifier » : lot trouvé par chacun de ses types');
+
+    // Refus et motifs : pour les responsables seulement.
+    $options = static fn(): array => array_column((new Fiche())->rawSearchOptions(), 'id');
+    $login('technicien.a');
+    Essais::egal([], array_values(array_intersect([17, 18, 29], $options())), 'technicien : ni refus, ni motifs, ni défauts dans la recherche');
+    $login('responsable.a');
+    Essais::egal(3, count(array_intersect([17, 18, 29], $options())), 'responsable : les trois');
+
+    // Rappels : un seul mail pour tout ce qui attend, et chacun ne voit que ses clients.
+    $admin();
+    $task = new CronTask();
+    $task->getFromDBbyName(PluginControledepartRelance::class, 'relance');
+    $run  = static fn(): int => PluginControledepartRelance::cronRelance($task);
+    $c    = $neuf($num('B'), $autre, ['modele' => '<a href="https://exemple.invalid">PC</a>']);
+    $old  = date('Y-m-d H:i:s', time() - 3 * HOUR_TIMESTAMP);
+    $DB->update(Fiche::getTable(), ['date_demande' => $old], ['id' => $a['id']]);
+    Essais::egal(2, $mails('relance', $run), 'un PC en retard, deux qui attendent : un seul rappel par responsable');
+    $mail = $DB->request(['FROM' => 'glpi_queuednotifications', 'WHERE' => ['itemtype' => Fiche::class, 'event' => 'relance'], 'ORDER' => 'id DESC', 'LIMIT' => 1])->current();
+    Essais::vrai(str_contains($mail['body_text'], $a['code']) && str_contains($mail['body_text'], $c['code']), 'rappel : tous les PC qui attendent');
+    Essais::vrai(!str_contains($mail['body_html'], '<a href="https://exemple.invalid"'), 'rappel : un modèle tapé ne devient pas un lien');
+    Essais::vrai(str_contains($mail['body_text'], Html::convDateTime($old)), 'rappel : date la plus ancienne', $mail['body_text']);
+    Essais::egal(0, $mails('relance', $run), 'pas de rafale');
+
+    // Un responsable limité à un client.
+    $limite = (int) (new User())->add(['name' => "resp.limite.$suite", 'realname' => 'Limité', 'is_active' => 1, '_profiles_id' => 4, '_entities_id' => $autre, '_is_recursive' => 1]);
+    $DB->delete('glpi_profiles_users', ['users_id' => $limite, 'NOT' => ['entities_id' => $autre]]);
+    (new UserEmail())->add(['users_id' => $limite, 'is_default' => 1, 'email' => "limite.$suite@exemple.invalid"]);
+    (new Group_User())->add(['users_id' => $limite, 'groups_id' => $groups_id]);
+    $DB->update(Fiche::getTable(), ['date_demande' => $old, 'date_relance' => null], ['id' => [$a['id'], $b['id'], $c['id']]]);
+    $avant = (int) $DB->request(['SELECT' => ['MAX' => 'id AS id'], 'FROM' => 'glpi_queuednotifications'])->current()['id'];
+    $run();
+    $sent = iterator_to_array($DB->request(['FROM' => 'glpi_queuednotifications', 'WHERE' => ['id' => ['>', $avant], 'event' => 'relance', 'recipient' => "limite.$suite@exemple.invalid"]]), false);
+    Essais::vrai(count($sent) === 1 && str_contains($sent[0]['body_text'], $c['code']) && !str_contains($sent[0]['body_text'], $a['code']), 'responsable limité : ses clients seulement', array_column($sent, 'body_text'));
+    (new User())->delete(['id' => $limite], true);
+
+    // Refus d'un lot : le mail dit quel PC est en défaut.
+    $login('responsable.a');
+    Moteur::refuser((int) $b['id'], (int) array_column(Liste::motifs(), 'id', 'name')['Écran']);
+    foreach ($DB->request(['FROM' => 'glpi_queuednotifications', 'WHERE' => ['itemtype' => Fiche::class, 'event' => 'refus'], 'ORDER' => 'id DESC', 'LIMIT' => 2]) as $row) {
+        Essais::vrai(preg_match('/PC en défaut\s*:?\s*' . preg_quote($b['code'], '/') . '/u', $row['body_text']) === 1, 'refus : le PC en défaut est nommé', $row['body_text']);
+    }
+
+    // Matériel d'un autre client : ni marque ni modèle ne se devinent en tapant un numéro.
+    $admin();
+    $brand  = (int) (new Manufacturer())->add(['name' => "Marque $suite"]);
+    $serial = $num('S');
+    (new Computer())->add(['name' => 'PC', 'serial' => $serial, 'entities_id' => $client, 'manufacturers_id' => $brand]);
+    Essais::egal("Marque $suite", Fiche::materielConnu($serial)['marque'], 'matériel visible : marque reprise');
+    Session::changeActiveEntities($autre);
+    Essais::vrai(($vu = Fiche::materielConnu($serial)) === null || ($vu['marque'] ?? '') === '', 'matériel d\'un autre client : rien n\'est dit', $vu);
+    $admin();
+};
+
+// ---- Numéro de série et bon de livraison ------------------------------------------------------------------------------
+
+$parties['bons'] = static function () use ($num, $neuf, $client, $niveaux, $login, $DB, $prefix): void {
+    $cas = [
+        ['conforme', "Bon de livraison BL-1\nPortable exemple  N° de série : 5CG0000EX1", '5cg0000ex1'],
+        ['conforme', 'Quantité 1  5CG 0000 EX1 Portable', '5CG0000EX1'],
+        ['conforme', "S/N: AAA0000001, AAA0000002 AAA0000003", 'AAA0000003'],
+        ['different', 'N° de série : 5CG0000EX2', '5CG0000EX1'],
+        ['different', 'Serial number 5CG0000EX10', '5CG0000EX1'],
+        ['different', 'Numéros de série : 5CG0000EX2 5CG0000EX3', '5CG0000EX1'],
+        ['non_verifiable', 'Livraison de 3 portables, bon 123456', '5CG0000EX1'],
+        ['non_verifiable', '', '5CG0000EX1'],
+        ['non_verifiable', "  \u{00A0}\n", '5CG0000EX1'],
+        ['non_verifiable', 'N° de série : voir le carton', '5CG0000EX1'],
+    ];
+    foreach ($cas as [$attendu, $texte, $code]) {
+        Essais::egal($attendu, PluginControledepartBon::comparer($texte, $code), "« $texte » et $code");
+    }
+    Essais::egal('non_verifiable', PluginControledepartBon::comparer('N° de série : 5CG0000EX2', 'G-000123', true), 'numéro interne : jamais sur un bon');
+
+    $niveaux(4, 4);
+    $login('technicien.a');
+    $f = $neuf($num('A'), $client);
+    PluginControledepartBon::rattacher([(int) $f['id']], $bl = 'BL' . $num('B'));
+    PluginControledepartBon::verifier((int) $f['id'], $bl, 'N° de série : ' . $f['code']);
+    Essais::egal('conforme', PluginControledepartBon::pourFiche((int) $f['id'])[0]['comparaison'], 'résultat gardé');
+    $login('responsable.a');
+    Moteur::changerNumero((int) $f['id'], $num('C'));
+    Essais::egal('', PluginControledepartBon::pourFiche((int) $f['id'])[0]['comparaison'], 'numéro corrigé : à comparer de nouveau');
 };
 
 // ---------------------------------------------------------------------------------------------------------------------

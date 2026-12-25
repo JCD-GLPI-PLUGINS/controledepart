@@ -42,15 +42,17 @@ Un point en **défaut** ? Le PC reste **En préparation**. Le corriger, puis **R
 ## Les autres sorties
 
 - **Rendu en l'état** (devis refusé, non réparable) : liste courte, validée comme les autres.
-- **Envoi chez le constructeur** : pas de liste ni de validation. L'envoi est noté sur la fiche.
+- **Envoi chez le constructeur** : pas de liste ni de validation. **Enregistrer** note l'envoi sur la fiche.
 
 ## Le PC est refusé
 
-Un mail donne le motif. Corriger, puis **Refaire le contrôle** : la demande repart toute seule.
+Un mail donne le PC en défaut et le motif. Corriger, puis **Refaire le contrôle** : la demande repart toute seule.
 
 Dans un lot de PC neufs, un seul PC refusé fait recontrôler **tout le lot**. Dans un ticket, seul ce PC est à refaire.
 
 ## Le ticket ne se résout pas
 
 Un PC du ticket n'est pas encore validé : le message donne le lien vers sa fiche. Si le ticket ne concerne aucun PC,
-l'onglet **Contrôle départ** propose **Aucun matériel concerné**.
+l'onglet **Contrôle départ** propose **Aucun matériel concerné**. La réponse peut s'annuler.
+
+Deux tickets **fusionnés** : les PC passent sur le ticket gardé.

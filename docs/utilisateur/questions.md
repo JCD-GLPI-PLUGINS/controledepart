@@ -23,6 +23,12 @@ La page montre les PC possibles : choisir le bon.
 **Le PC est déjà suivi sur un autre ticket.**
 L'autre ticket est encore ouvert. Vérifier le numéro, ou demander à un responsable de fermer l'autre fiche.
 
+**« Ce qui vient d'être tapé n'est pas repris. »**
+Le PC a déjà une fiche en cours, avec un autre client ou un autre bon de commande. Ouvrir la fiche pour les corriger.
+
+**La fiche de SAV n'a pas de ticket.**
+**Corriger le client ou le modèle**, sur la fiche, puis indiquer le numéro du ticket.
+
 **Le PC est déjà suivi chez un client que ce compte ne voit pas.**
 Demander à un responsable : il peut corriger le client.
 
