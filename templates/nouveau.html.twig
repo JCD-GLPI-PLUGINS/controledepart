@@ -1,0 +1,121 @@
+{# Nouveau contrôle : le numéro et le client, puis la liste. Données : PluginControledepartEcran::nouveau(). #}
+{% import '@controledepart/macros.html.twig' as cd %}
+<div class="container-lg" data-cd>
+   {% if erreur %}{{ cd.alerte('danger', 'ti-alert-circle', erreur) }}{% endif %}
+
+   {% if etape == 1 %}
+      <form method="get" action="{{ web }}/front/passage.form.php" class="card" data-cd-debut>
+         <input type="hidden" name="etape" value="2">
+         <div class="card-header"><h3 class="card-title"><i class="ti ti-list-check me-2" aria-hidden="true"></i>{{ __('Nouveau contrôle', 'controledepart') }}</h3></div>
+         <div class="card-body">
+            <div class="row g-3">
+               <div class="col-md-6">
+                  <label class="form-label" for="cd_code">{{ __('Numéro de série', 'controledepart') }}</label>
+                  <div class="input-icon"><span class="input-icon-addon"><i class="ti ti-barcode" aria-hidden="true"></i></span>
+                     <input type="text" class="form-control" id="cd_code" name="code" value="{{ v.code }}" maxlength="255" autocomplete="off" spellcheck="false" autofocus placeholder="{{ __('Scanner ou taper', 'controledepart') }}"></div>
+                  <label class="form-check mt-2 mb-0"><input type="checkbox" class="form-check-input" name="sans_numero" value="1" data-cd-sans-numero {{ v.sans_numero ? 'checked' }}>
+                     <span class="form-check-label">{{ __('PC sans numéro', 'controledepart') }}{{ cd.bulle(__('Un numéro interne est créé, à imprimer et à coller sur le PC.', 'controledepart')) }}</span></label>
+               </div>
+               <div class="col-md-6">
+                  <div class="form-label">{{ __('Neuf ou SAV ?', 'controledepart') }}</div>
+                  <div class="btn-group w-100" role="group" aria-label="{{ __('Neuf ou SAV ?', 'controledepart') }}">
+                     <input type="radio" class="btn-check" name="origine" id="cd_neuf" value="neuf" {{ v.origine == 'neuf' ? 'checked' }}><label class="btn" for="cd_neuf"><i class="ti ti-box me-1" aria-hidden="true"></i>{{ __('PC neuf', 'controledepart') }}</label>
+                     <input type="radio" class="btn-check" name="origine" id="cd_sav" value="sav" {{ v.origine == 'sav' ? 'checked' }}><label class="btn" for="cd_sav"><i class="ti ti-tool me-1" aria-hidden="true"></i>{{ __('SAV', 'controledepart') }}</label>
+                  </div>
+               </div>
+               <div class="col-md-6 {{ v.origine == 'sav' ? '' : 'd-none' }}" data-cd-si="sav">
+                  <label class="form-label" for="cd_ticket">{{ __('Numéro du ticket', 'controledepart') }}</label>
+                  <input type="number" class="form-control" id="cd_ticket" name="tickets_id" min="1" value="{{ v.tickets_id ?: '' }}">
+               </div>
+               <div class="col-md-6">
+                  <label class="form-label">{{ __('Client', 'controledepart') }}<span class="text-muted {{ v.origine == 'sav' ? '' : 'd-none' }}" data-cd-si="sav"> {{ __('(sans ticket)', 'controledepart') }}</span></label>
+                  {% do call('Entity::dropdown', [{'name': 'entities_id', 'value': v.entities_id ?? -1, 'display_emptychoice': true, 'emptylabel': __('Choisir le client', 'controledepart'), 'width': '100%'}]) %}
+               </div>
+               <div class="col-md-3 {{ v.origine == 'neuf' ? '' : 'd-none' }}" data-cd-si="neuf">
+                  <label class="form-label" for="cd_commande">{{ __('Bon de commande', 'controledepart') }}</label>
+                  <input type="text" class="form-control" id="cd_commande" name="commande" value="{{ v.commande }}" maxlength="64" autocomplete="off">
+               </div>
+               <div class="col-md-3 {{ v.origine == 'neuf' ? '' : 'd-none' }}" data-cd-si="neuf">
+                  <label class="form-label" for="cd_quantite">{{ __('PC de la commande', 'controledepart') }}{{ cd.bulle(__('Facultatif. La vérification est demandée quand ce nombre est atteint.', 'controledepart')) }}</label>
+                  <input type="number" class="form-control" id="cd_quantite" name="quantite" min="1" max="10000" value="{{ v.quantite }}">
+               </div>
+            </div>
+         </div>
+         <div class="card-footer"><button type="submit" class="btn btn-primary">{{ __('Continuer', 'controledepart') }}<i class="ti ti-arrow-right ms-1" aria-hidden="true"></i></button></div>
+      </form>
+   {% else %}
+      <form method="post" action="{{ web }}/front/passage.form.php" data-cd-controle data-cd-envoi data-cd-exclus="{{ exclus|join(' ') }}">
+         <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
+         <input type="hidden" name="controler" value="1">
+         <input type="hidden" name="etape" value="2">
+         {% for nom, valeur in {'fiches_id': pc.fiche and not pc.conversion ? pc.fiche.id : 0, 'code': pc.conversion ? pc.code : v.code, 'sans_numero': v.sans_numero ? 1 : '', 'origine': pc.origine,
+                                'tickets_id': pc.tickets_id, 'entities_id': pc.entities_id, 'commande': pc.commande, 'quantite': v.quantite} %}
+            {% if valeur is not null and valeur != '' %}<input type="hidden" name="{{ nom }}" value="{{ valeur }}">{% endif %}
+         {% endfor %}
+         {% if pc.entities_id == 0 and pc.entities_id is not null %}<input type="hidden" name="entities_id" value="0">{% endif %}
+
+         <div class="card mb-3">
+            <div class="card-body">
+               <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                  <h2 class="mb-0">{{ pc.code ?: __('PC sans numéro', 'controledepart') }}</h2>
+                  <span class="badge bg-secondary-lt">{{ pc.origine_nom }}</span>
+                  <span>{{ pc.client }}</span>
+                  {% if pc.commande %}<span class="text-muted">{{ pc.commande }}</span>{% endif %}
+                  {% if pc.tickets_id %}<span class="text-muted">{{ __('Ticket') }} {{ pc.tickets_id }}</span>{% endif %}
+                  {% if not pc.fiche %}<a class="ms-auto" href="{{ web }}/front/passage.form.php?{{ {'code': v.code, 'origine': v.origine, 'tickets_id': v.tickets_id ?: '', 'entities_id': v.entities_id, 'commande': v.commande, 'quantite': v.quantite}|url_encode }}">{{ __('Modifier', 'controledepart') }}</a>{% endif %}
+               </div>
+               {% if pc.conversion %}{{ cd.alerte('info', 'ti-info-circle', __('Ce PC a une fiche de PC neuf en cours : elle devient une fiche de SAV et garde son contrôle.', 'controledepart')) }}
+               {% elseif pc.fiche and pc.fiche.statut in ['valide', 'force'] %}{{ cd.alerte('warning', 'ti-alert-triangle', __('Ce PC est déjà validé. Refaire le contrôle annule la validation.', 'controledepart')) }}
+               {% elseif pc.fiche and pc.fiche.statut == 'refuse' %}{{ cd.alerte('info', 'ti-info-circle', __('Refusé : %s.', 'controledepart')|format(pc.fiche.refus_motif ~ (pc.fiche.refus_precision ? ' : ' ~ pc.fiche.refus_precision))) }}{% endif %}
+               {% if pc.lot %}<p class="text-muted">{{ pc.lot.quantite ? __('Lot en cours : %1$d PC sur %2$d.', 'controledepart')|format(pc.lot.nb, pc.lot.quantite) : __('Lot en cours : %d PC.', 'controledepart')|format(pc.lot.nb) }}</p>{% endif %}
+
+               <div class="row g-3">
+                  <div class="col-md-3">
+                     <label class="form-label required" for="cd_type">{{ __("Type d'appareil", 'controledepart') }}</label>
+                     <select class="form-select" id="cd_type" name="type_appareil" required data-cd-type>
+                        <option value="">{{ __('Choisir', 'controledepart') }}</option>
+                        {% for valeur, nom in types %}<option value="{{ valeur }}" {{ pc.type == valeur ? 'selected' }}>{{ nom }}</option>{% endfor %}
+                     </select>
+                  </div>
+                  <div class="col-md-3"><label class="form-label" for="cd_marque">{{ __('Marque', 'controledepart') }}</label><input type="text" class="form-control" id="cd_marque" name="marque" value="{{ pc.marque }}" maxlength="64"></div>
+                  <div class="col-md-3"><label class="form-label" for="cd_modele">{{ __('Modèle', 'controledepart') }}</label><input type="text" class="form-control" id="cd_modele" name="modele" value="{{ pc.modele }}" maxlength="128"></div>
+                  <div class="col-md-3">
+                     <label class="form-label" for="cd_sortie">{{ __('Sortie', 'controledepart') }}</label>
+                     <select class="form-select" id="cd_sortie" name="type_sortie" data-cd-sortie>{% for valeur, nom in sorties %}<option value="{{ valeur }}" {{ pc.sortie == valeur ? 'selected' }}>{{ nom }}</option>{% endfor %}</select>
+                  </div>
+               </div>
+            </div>
+         </div>
+
+         <div class="card mb-3">
+            <div class="card-header"><h3 class="card-title"><i class="ti ti-list-check me-2" aria-hidden="true"></i>{{ pc.boss ? __('Petite liste du responsable', 'controledepart') : __('Points à vérifier', 'controledepart') }}</h3></div>
+            <div class="card-body">
+               <div class="d-flex flex-wrap align-items-center gap-2 pb-2 border-bottom" data-cd-ouvert>
+                  <div class="flex-fill" id="cd_ouvert_titre">{{ __('PC ouvert ?', 'controledepart') }}{% if pc.origine != 'sav' %} <span class="text-muted">{{ __('(facultatif)', 'controledepart') }}</span>{% endif %}</div>
+                  <div class="btn-group" role="group" aria-labelledby="cd_ouvert_titre">
+                     {% for valeur, nom in {'1': _x('answer', 'Oui', 'controledepart'), '0': _x('answer', 'Non', 'controledepart')} %}
+                        <input type="radio" class="btn-check" name="pc_ouvert" id="cd_ouvert_{{ valeur }}" value="{{ valeur }}" autocomplete="off" {{ pc.origine == 'sav' ? 'required' }} {{ pc.ouvert is same as(valeur ~ '') ? 'checked' }}><label class="btn btn-sm" for="cd_ouvert_{{ valeur }}">{{ nom }}</label>
+                     {% endfor %}
+                  </div>
+               </div>
+               {% for liste in listes %}
+                  <fieldset class="d-none" disabled data-cd-liste="{{ liste.pour }}">{{ cd.points(liste.points, 'reponses', saisie.reponses ?? {}, 'l' ~ loop.index) }}</fieldset>
+               {% endfor %}
+               <p class="text-muted mb-0 mt-2" data-cd-attente>{{ __("Choisir le type d'appareil pour voir la liste.", 'controledepart') }}</p>
+               <p class="text-muted mb-0 mt-2 d-none" data-cd-constructeur>{{ __('Envoi chez le constructeur : pas de liste ni de validation, le départ est seulement noté.', 'controledepart') }}</p>
+               <p class="text-muted mb-0 mt-2 d-none" data-cd-exclu>{{ __("Ce type d'appareil n'est pas soumis à validation dans les réglages : le contrôle est gardé, le départ est libre.", 'controledepart') }}</p>
+            </div>
+            <div class="card-footer d-flex flex-wrap gap-2">
+               {% if pc.boss %}
+                  <button type="submit" class="btn btn-success"><i class="ti ti-circle-check me-1" aria-hidden="true"></i>{{ __('Valider', 'controledepart') }}</button>
+                  <button type="submit" class="btn btn-outline-secondary" name="collegue" value="1"><i class="ti ti-users me-1" aria-hidden="true"></i>{{ __('Faire vérifier par un collègue', 'controledepart') }}</button>
+               {% else %}
+                  <button type="submit" class="btn btn-primary"><i class="ti ti-send me-1" aria-hidden="true"></i>{{ pc.niveau >= 3 ? __('Demander la validation', 'controledepart') : __('Terminer le contrôle', 'controledepart') }}</button>
+               {% endif %}
+               {% if pc.suivant %}<button type="submit" class="btn btn-outline-secondary" name="suivant" value="1"><i class="ti ti-player-track-next me-1" aria-hidden="true"></i>{{ __('Enregistrer et passer au PC suivant', 'controledepart') }}</button>{% endif %}
+            </div>
+         </div>
+      </form>
+   {% endif %}
+</div>
+<script src="{{ web }}/js/controledepart.js?v={{ rev }}"></script>

@@ -1,0 +1,15 @@
+{# Onglet « Contrôle départ » d'un ticket. Données : PluginControledepartEcran::ticket(). #}
+{% import '@controledepart/macros.html.twig' as cd %}
+<div data-cd>
+   {% if attendu %}{{ cd.alerte('info', 'ti-info-circle', __('Ticket d\'atelier sans PC contrôlé. Faire le contrôle, ou indiquer qu\'aucun matériel n\'est concerné.', 'controledepart')) }}{% endif %}
+   {% if sans_materiel and fiches is empty %}{{ cd.alerte('info', 'ti-ban', __('Aucun matériel concerné pour ce ticket.', 'controledepart')) }}{% endif %}
+   <div class="d-flex flex-wrap gap-2 mb-3">
+      {% if peut_saisir and ouvert and niveau >= 2 %}<a class="btn btn-primary" href="{{ nouveau }}"><i class="ti ti-plus me-1" aria-hidden="true"></i>{{ __('Nouveau contrôle', 'controledepart') }}</a>{% endif %}
+      {% if peut_saisir and attendu %}
+         <form method="post" action="{{ web }}/front/action.php" data-cd-envoi>{{ cd.action(web, 'sans_materiel', {'tickets_id': tickets_id}) }}
+            <button type="submit" class="btn btn-outline-secondary"><i class="ti ti-ban me-1" aria-hidden="true"></i>{{ __('Aucun matériel concerné', 'controledepart') }}</button></form>
+      {% endif %}
+   </div>
+   {% if fiches is not empty %}<div class="card">{{ cd.pcs(fiches) }}</div>{% elseif not attendu and not sans_materiel %}<p class="text-muted">{{ __('Aucun PC contrôlé pour ce ticket.', 'controledepart') }}</p>{% endif %}
+</div>
+<script src="{{ web }}/js/controledepart.js?v={{ rev }}"></script>

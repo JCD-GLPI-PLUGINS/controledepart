@@ -1,0 +1,247 @@
+<?php
+
+if (!defined('GLPI_ROOT')) {
+    die("Sorry. You can't access this file directly");
+}
+
+/**
+ * Notifications natives de GLPI. Destinataires proposés : les responsables et le technicien, modifiables comme tous les
+ * autres dans Configuration → Notifications. Un bouton de mail ouvre une fiche, il ne valide jamais rien.
+ */
+class PluginControledepartNotificationTargetPassage extends NotificationTarget
+{
+    private const RESPONSABLES = 8801;
+    private const TECHNICIEN   = 8802;
+
+    private const COMMENT = 'Created by plugin controledepart';
+
+    public function getEvents()
+    {
+        return [
+            'demande'      => __('PC à vérifier', 'controledepart'),
+            'refus'        => __('PC refusé', 'controledepart'),
+            'relance'      => __('PC toujours en attente (rappel)', 'controledepart'),
+            'force'        => __('Départ forcé', 'controledepart'),
+            'non_controle' => __('Départ non contrôlé', 'controledepart'),
+        ];
+    }
+
+    // ---- Envoi ----------------------------------------------------------------------------------------------------
+
+    /**
+     * Un seul mail pour toutes ces fiches.
+     *
+     * @param int[] $ids
+     */
+    public static function envoyer(string $event, array $ids, array $options = []): void
+    {
+        $fiche = new PluginControledepartPassage();
+        if ($ids === [] || !$fiche->getFromDB((int) reset($ids))) {
+            return;
+        }
+        NotificationEvent::raiseEvent($event, $fiche, $options + ['fiches' => $ids, 'entities_id' => (int) $fiche->fields['entities_id']]);
+    }
+
+    // ---- Destinataires ----------------------------------------------------------------------------------------------
+
+    public function addAdditionalTargets($event = '')
+    {
+        $this->addTarget(self::RESPONSABLES, __('Responsables de Contrôle départ', 'controledepart'));
+        $this->addTarget(self::TECHNICIEN, __('Technicien qui a préparé le PC', 'controledepart'));
+    }
+
+    public function addSpecificTargets($data, $options)
+    {
+        switch ((int) $data['items_id']) {
+            case self::RESPONSABLES:
+                foreach (PluginControledepartResponsable::liste() as $users_id) {
+                    // « Départ forcé » prévient les autres responsables, pas celui qui vient de le faire.
+                    if (($options['users_id'] ?? 0) !== $users_id || !in_array($this->raiseevent, ['force'], true)) {
+                        $this->ajouterUtilisateur($users_id);
+                    }
+                }
+                break;
+            case self::TECHNICIEN:
+                $this->ajouterUtilisateur((int) ($options['technicien'] ?? $this->obj->fields['users_id_tech'] ?? 0));
+                break;
+        }
+    }
+
+    private function ajouterUtilisateur(int $users_id): void
+    {
+        $user = new User();
+        if ($users_id > 0 && $user->getFromDB($users_id) && $user->fields['is_active'] && !$user->fields['is_deleted']) {
+            $this->addToRecipientsList(['users_id' => $users_id, 'language' => $user->fields['language'], 'usertype' => NotificationTarget::GLPI_USER]);
+        }
+    }
+
+    // ---- Contenu ---------------------------------------------------------------------------------------------------
+
+    public function addDataForTemplate($event, $options = [])
+    {
+        global $DB;
+
+        $ids  = array_map('intval', $options['fiches'] ?? [$this->obj->getID()]);
+        $rows = [];
+        foreach ($DB->request(['FROM' => PluginControledepartPassage::getTable(), 'WHERE' => ['id' => $ids], 'ORDER' => 'id']) as $row) {
+            $rows[] = $row;
+        }
+        if ($rows === []) {
+            return;
+        }
+        $lots    = array_unique(array_column($rows, 'plugin_controledepart_lots_id'));
+        $lot     = count($rows) > 1 && count($lots) === 1 && (int) $lots[0] > 0
+            ? $DB->request(['FROM' => PluginControledepartLot::getTable(), 'WHERE' => ['id' => (int) $lots[0]]])->current()
+            : null;
+        $clients = array_values(array_unique(array_map(PluginControledepartPassage::client(...), $rows)));
+        $people  = array_values(array_unique(array_filter(array_column($rows, 'tech_nom'))));
+        $many    = static fn(array $list): string => count($list) > 3 ? implode(', ', array_slice($list, 0, 3)) . ', …' : implode(', ', $list);
+
+        // Rappel de plusieurs demandes : la liste « À vérifier ». Sinon, la bonne page directement.
+        $path = match (true) {
+            count($rows) === 1 => '/front/passage.form.php?id=' . $rows[0]['id'],
+            $lot !== null      => '/front/lot.form.php?id=' . $lot['id'],
+            $event === 'refus' => '/front/passage.php',
+            default            => '/front/averifier.php',
+        };
+        $this->data['##depart.action##']     = $this->getEvents()[$event] ?? $event;
+        $this->data['##depart.objet##']      = $lot !== null
+            ? sprintf(__('%1$s, %2$d PC', 'controledepart'), $lot['name'], count($rows))
+            : (count($rows) === 1 ? trim($rows[0]['code'] . ' ' . $rows[0]['modele']) : sprintf(__('%d PC', 'controledepart'), count($rows)));
+        $this->data['##depart.client##']     = $many($clients);
+        $this->data['##depart.technicien##'] = $many($people);
+        $this->data['##depart.date##']       = Html::convDateTime((string) ($rows[0]['date_demande'] ?? $rows[0]['date_mod']));
+        $this->data['##depart.nombre##']     = (string) count($rows);
+        $this->data['##depart.auteur##']     = (string) ($options['auteur'] ?? '');
+        $this->data['##depart.motif##']      = (string) ($options['motif'] ?? '');
+        $this->data['##depart.precision##']  = (string) ($options['precision'] ?? '');
+        $this->data['##depart.url##']        = PluginControledepartConfig::fullUrl($path);
+        foreach (array_slice($rows, 0, 50) as $row) {
+            $this->data['pcs'][] = [
+                '##pc.numero##'     => (string) $row['code'],
+                '##pc.modele##'     => trim($row['marque'] . ' ' . $row['modele']),
+                '##pc.client##'     => PluginControledepartPassage::client($row),
+                '##pc.technicien##' => (string) $row['tech_nom'],
+                '##pc.commande##'   => (string) $row['commande'],
+                '##pc.ticket##'     => (int) $row['tickets_id'] > 0 ? (string) $row['tickets_id'] : '',
+                '##pc.etat##'       => PluginControledepartPassage::statuts()[$row['statut']] ?? (string) $row['statut'],
+                '##pc.url##'        => PluginControledepartConfig::fullUrl('/front/passage.form.php?id=' . $row['id']),
+            ];
+        }
+
+        $this->getTags();
+        foreach ($this->tag_descriptions[NotificationTarget::TAG_LANGUAGE] as $tag => $values) {
+            $this->data[$tag] ??= $values['label'];
+        }
+    }
+
+    public function getTags()
+    {
+        $tags = [
+            'depart.action'     => __('Événement', 'controledepart'),
+            'depart.objet'      => __('PC ou lot', 'controledepart'),
+            'depart.client'     => __('Client', 'controledepart'),
+            'depart.technicien' => __('Préparé par', 'controledepart'),
+            'depart.date'       => __('Demandé le', 'controledepart'),
+            'depart.nombre'     => __('Nombre de PC', 'controledepart'),
+            'depart.auteur'     => __('Personne qui a agi', 'controledepart'),
+            'depart.motif'      => __('Motif', 'controledepart'),
+            'depart.precision'  => __('Précision', 'controledepart'),
+            'depart.url'        => __('Adresse de la page', 'controledepart'),
+            'pc.numero'         => __('Numéro de série', 'controledepart'),
+            'pc.modele'         => __('Marque et modèle', 'controledepart'),
+            'pc.client'         => __('Client du PC', 'controledepart'),
+            'pc.technicien'     => __('PC préparé par', 'controledepart'),
+            'pc.commande'       => __('Bon de commande', 'controledepart'),
+            'pc.ticket'         => __('Ticket'),
+            'pc.etat'           => __('État', 'controledepart'),
+            'pc.url'            => __('Adresse de la fiche', 'controledepart'),
+        ];
+        foreach ($tags as $tag => $label) {
+            $this->addTagToList(['tag' => $tag, 'label' => $label, 'value' => true]);
+        }
+        $this->addTagToList(['tag' => 'pcs', 'label' => __('PC', 'controledepart'), 'foreach' => true]);
+        asort($this->tag_descriptions);
+        return $this->tag_descriptions;
+    }
+
+    // ---- Modèles livrés ----------------------------------------------------------------------------------------------
+
+    /** @return array<string,array<string,mixed>> événement => modèle de mail */
+    public static function modeles(): array
+    {
+        global $DB;
+
+        $m    = PluginControledepartMailtemplate::class;
+        $list = '<p style="margin:0 0 6px;font-size:13px;color:#5b6270">PC concernés</p>'
+            . '##FOREACHpcs##<p style="margin:0 0 4px"><strong>##pc.numero##</strong> ##pc.modele##</p>##ENDFOREACHpcs##<p style="margin:0 0 14px"></p>';
+        $foot = $m::linkFoot('##depart.url##');
+        $text = [
+            'demande' => ['Demande de validation', 'Contrôle départ : à vérifier, ##depart.objet##', 'PC à vérifier',
+                $m::p('Un contrôle est terminé. Le PC attend un responsable avant de partir.')
+                . $m::rows([['Client', '##depart.client##'], ['Préparé par', '##depart.technicien##'], ['Demandé le', '##depart.date##'], ['Nombre de PC', '##depart.nombre##']])
+                . $list . $m::button('Ouvrir', '##depart.url##')],
+            'refus' => ['Refus', 'Contrôle départ : refusé, ##depart.objet##', 'PC refusé',
+                $m::p('Le PC est à corriger, puis à recontrôler.')
+                . $m::rows([['Motif', '##depart.motif##'], ['Précision', '##depart.precision##'], ['Refusé par', '##depart.auteur##'], ['Client', '##depart.client##']])
+                . $list . $m::button('Ouvrir la fiche', '##depart.url##')],
+            'relance' => ['Rappel', 'Contrôle départ : ##depart.nombre## PC en attente', 'PC toujours en attente',
+                $m::p('Ces PC attendent un responsable.')
+                . $m::rows([['Client', '##depart.client##'], ['Nombre de PC', '##depart.nombre##'], ['Le plus ancien', '##depart.date##']])
+                . $list . $m::button('Ouvrir', '##depart.url##')],
+            'force' => ['Départ forcé', 'Contrôle départ : départ forcé, ##depart.objet##', 'Départ forcé',
+                $m::p('Un responsable a autorisé un départ sans validation.')
+                . $m::rows([['Forcé par', '##depart.auteur##'], ['Motif', '##depart.motif##'], ['Précision', '##depart.precision##'], ['Client', '##depart.client##']])
+                . $list . $m::button('Ouvrir', '##depart.url##')],
+            'non_controle' => ['Départ non contrôlé', 'Contrôle départ : départ non contrôlé, ##depart.objet##', 'Départ non contrôlé',
+                $m::p('Ce PC est parti sans validation. Vérifier avec la personne qui l\'a fait partir, et prévenir le client si besoin.')
+                . $m::rows([['Client', '##depart.client##'], ['Préparé par', '##depart.technicien##'], ['Enregistré par', '##depart.auteur##'], ['Précision', '##depart.precision##']])
+                . $list . $m::button('Ouvrir', '##depart.url##')],
+        ];
+        $ids = [];
+        foreach ($DB->request(['SELECT' => ['id', 'name'], 'FROM' => 'glpi_notificationtemplates', 'WHERE' => ['itemtype' => PluginControledepartPassage::class]]) as $row) {
+            $ids[$row['name']] ??= (int) $row['id'];
+        }
+        $defs = [];
+        foreach ($text as $event => [$label, $subject, $title, $inner]) {
+            $html         = $m::frame($title, $inner, $foot);
+            $name         = 'Contrôle départ : ' . mb_strtolower($label);
+            $defs[$event] = ['id' => $ids[$name] ?? 0, 'name' => $name, 'label' => $label, 'subject' => $subject, 'html' => $html, 'text' => $m::text($html), 'previous' => []];
+        }
+        return $defs;
+    }
+
+    /** Crée ce qui manque, met à jour les modèles jamais modifiés. Le reste est à l'administrateur. */
+    public static function install(): void
+    {
+        $defs = self::modeles();
+        foreach ($defs as $event => $def) {
+            if (countElementsInTable('glpi_notifications', ['itemtype' => PluginControledepartPassage::class, 'event' => $event]) > 0) {
+                continue;
+            }
+            $templates_id     = $def['id'] ?: PluginControledepartMailtemplate::create($def['name'], PluginControledepartPassage::class, self::COMMENT, $def);
+            $notifications_id = (int) (new Notification())->add([
+                'name' => $def['name'], 'entities_id' => 0, 'is_recursive' => 1, 'itemtype' => PluginControledepartPassage::class, 'event' => $event,
+                'comment' => self::COMMENT, 'is_active' => 1,
+            ]);
+            (new Notification_NotificationTemplate())->add([
+                'notifications_id' => $notifications_id, 'mode' => Notification_NotificationTemplate::MODE_MAIL, 'notificationtemplates_id' => $templates_id,
+            ]);
+            (new NotificationTarget())->add([
+                'notifications_id' => $notifications_id, 'type' => Notification::USER_TYPE, 'items_id' => $event === 'refus' ? self::TECHNICIEN : self::RESPONSABLES,
+            ]);
+        }
+        PluginControledepartMailtemplate::upgrade($defs);
+    }
+
+    public static function uninstall(): void
+    {
+        global $DB;
+        foreach ([Notification::class, NotificationTemplate::class] as $class) {
+            foreach ($DB->request(['SELECT' => 'id', 'FROM' => $class::getTable(), 'WHERE' => ['itemtype' => PluginControledepartPassage::class]]) as $row) {
+                (new $class())->delete(['id' => (int) $row['id']], true);
+            }
+        }
+        $DB->delete('glpi_queuednotifications', ['itemtype' => PluginControledepartPassage::class, 'is_deleted' => 0, 'sent_time' => null]);
+    }
+}

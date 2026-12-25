@@ -1,0 +1,21 @@
+{# Champ de scan au-dessus de « À vérifier » : ouvre directement la fiche ou le lot. #}
+{% import '@controledepart/macros.html.twig' as cd %}
+<div class="card mb-3" data-cd>
+   <div class="card-body">
+      <form method="get" action="{{ web }}/front/averifier.php" class="d-flex flex-wrap align-items-end gap-2">
+         <div class="flex-fill">
+            <label class="form-label" for="cd_scan">{{ __('Ouvrir un PC ou un lot', 'controledepart') }}</label>
+            <div class="input-icon"><span class="input-icon-addon"><i class="ti ti-barcode" aria-hidden="true"></i></span>
+               <input type="text" class="form-control" id="cd_scan" name="code" value="" maxlength="255" autocomplete="off" spellcheck="false" autofocus placeholder="{{ __('Numéro de série, bon de commande ou bon de livraison', 'controledepart') }}"></div>
+         </div>
+         <button type="submit" class="btn btn-primary"><i class="ti ti-search me-1" aria-hidden="true"></i>{{ __('Ouvrir', 'controledepart') }}</button>
+         {% if peut_saisir %}<a class="btn btn-outline-secondary" href="{{ web }}/front/passage.form.php"><i class="ti ti-plus me-1" aria-hidden="true"></i>{{ __('Nouveau contrôle', 'controledepart') }}</a>{% endif %}
+      </form>
+      {% if resultat %}
+         <div class="mt-3">{{ cd.alerte('info', 'ti-info-circle', resultat.message) }}</div>
+         {% if resultat.choix is not empty %}{{ cd.pcs(resultat.choix) }}
+         {% elseif peut_saisir %}<a class="btn btn-primary" href="{{ web }}/front/passage.form.php?code={{ resultat.code|url_encode }}"><i class="ti ti-plus me-1" aria-hidden="true"></i>{{ __('Faire le contrôle de ce PC', 'controledepart') }}</a>{% endif %}
+      {% endif %}
+   </div>
+</div>
+<script src="{{ web }}/js/controledepart.js?v={{ rev }}"></script>

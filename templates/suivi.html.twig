@@ -1,0 +1,49 @@
+{# Suivi. Données : PluginControledepartSuivi::donnees(). #}
+{% import '@controledepart/macros.html.twig' as cd %}
+{% macro carte(c) %}
+   {% import '@controledepart/macros.html.twig' as cd %}
+   <div class="card-body d-flex align-items-center gap-3">
+      <i class="ti {{ c.icone }} fs-1 text-muted" aria-hidden="true"></i>
+      <div><div class="fs-2 fw-bold">{{ c.nombre }}</div><div class="text-muted">{{ c.nom }}{% if c.bulle %}{{ cd.bulle(c.bulle) }}{% endif %}</div></div>
+   </div>
+{% endmacro %}
+<div class="container-fluid" data-cd>
+   <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+      <h2 class="mb-0 flex-fill"><i class="ti ti-chart-bar me-2" aria-hidden="true"></i>{{ __('Suivi', 'controledepart') }}</h2>
+      <span class="text-muted">{{ __('Fiches créées depuis', 'controledepart') }}</span>
+      <div class="btn-group" role="group" aria-label="{{ __('Fiches créées depuis', 'controledepart') }}">
+         {% for periode in periodes %}<a class="btn {{ periode == jours ? 'btn-primary' : '' }}" {% if periode == jours %}aria-current="true"{% endif %} href="?jours={{ periode }}">{{ periode == 365 ? __('1 an', 'controledepart') : __('%d jours', 'controledepart')|format(periode) }}</a>{% endfor %}
+      </div>
+   </div>
+   <div class="row row-cards mb-3">
+      {% for c in cartes %}
+         <div class="col-sm-6 col-lg-3">
+            {% if c.lien %}<a href="{{ c.lien }}" class="card card-link card-sm text-reset">{{ _self.carte(c) }}</a>{% else %}<div class="card card-sm">{{ _self.carte(c) }}</div>{% endif %}
+         </div>
+      {% endfor %}
+      <div class="col-sm-6 col-lg-3"><div class="card card-sm">{{ _self.carte({'icone': 'ti-clock', 'nombre': delai ?: '-', 'nom': __('Délai moyen de validation', 'controledepart'), 'bulle': __('Entre la demande et la validation, nuits et jours fermés compris. Sans les auto-validés ni les départs forcés.', 'controledepart')}) }}</div></div>
+   </div>
+   <div class="row row-cards">
+      <div class="col-lg-6">
+         <div class="card">
+            <div class="card-header"><h3 class="card-title">{{ __('Défauts fréquents', 'controledepart') }}</h3></div>
+            {% if defauts is empty %}<div class="card-body text-muted">{{ __('Aucun défaut sur la période.', 'controledepart') }}</div>{% else %}
+               <table class="table card-table table-vcenter"><thead><tr><th>{{ __('Point', 'controledepart') }}</th><th class="text-end">{{ __('Nombre de PC', 'controledepart') }}</th></tr></thead>
+                  <tbody>{% for d in defauts %}<tr><td>{{ d.libelle }}</td><td class="text-end">{{ d.nombre }}</td></tr>{% endfor %}</tbody></table>
+            {% endif %}
+         </div>
+      </div>
+      {% if responsable %}
+         <div class="col-lg-6">
+            <div class="card">
+               <div class="card-header"><h3 class="card-title">{{ __('Refus par technicien', 'controledepart') }}{{ cd.bulle(__('Visible des responsables seulement.', 'controledepart')) }}</h3></div>
+               {% if techniciens is empty %}<div class="card-body text-muted">{{ __('Aucun refus sur la période.', 'controledepart') }}</div>{% else %}
+                  <table class="table card-table table-vcenter"><thead><tr><th>{{ __('Technicien', 'controledepart') }}</th><th class="text-end">{{ __('PC refusés', 'controledepart') }}</th><th class="text-end">{{ __('PC préparés', 'controledepart') }}</th></tr></thead>
+                     <tbody>{% for t in techniciens %}<tr><td>{% if t.lien %}<a href="{{ t.lien }}">{{ t.nom }}</a>{% else %}{{ t.nom }}{% endif %}</td><td class="text-end">{{ t.refuses }}</td><td class="text-end">{{ t.total }}</td></tr>{% endfor %}</tbody></table>
+               {% endif %}
+            </div>
+         </div>
+      {% endif %}
+   </div>
+</div>
+<script src="{{ config('root_doc') }}/plugins/controledepart/js/controledepart.js?v={{ constant('PLUGIN_CONTROLEDEPART_ASSETS_REV') }}"></script>

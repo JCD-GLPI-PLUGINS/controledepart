@@ -1,0 +1,85 @@
+<?php
+
+if (!defined('GLPI_ROOT')) {
+    die("Sorry. You can't access this file directly");
+}
+
+/** Relance : un seul rappel groupé pour tout ce qui attend depuis trop longtemps, aux heures d'ouverture du client. */
+class PluginControledepartRelance extends CommonGLPI
+{
+    public static function getTypeName($nb = 0)
+    {
+        return __('Contrôle départ', 'controledepart');
+    }
+
+    public static function installTask(): void
+    {
+        CronTask::register(self::class, 'relance', 15 * MINUTE_TIMESTAMP, [
+            'mode'    => CronTask::MODE_EXTERNAL,
+            'comment' => 'Contrôle départ : rappelle aux responsables les PC qui attendent',
+        ]);
+    }
+
+    /** @return array<string,string> */
+    public static function cronInfo($name): array
+    {
+        return ['description' => __('Rappeler les PC qui attendent un responsable', 'controledepart')];
+    }
+
+    public static function cronRelance(CronTask $task): int
+    {
+        global $DB;
+
+        $hours = max(1, (int) PluginControledepartConfig::get('relance_heures'));
+        PluginControledepartMoteur::envoyerDemandesOubliees(date('Y-m-d H:i:s', time() - $hours * HOUR_TIMESTAMP));
+        $DB->delete(PluginControledepartSchema::PREFIX . 'appels', ['minute' => ['<', intdiv(time(), 60) - 60]]);
+
+        if (!PluginControledepartConfig::get('relance_active')) {
+            return 0;
+        }
+        $ids = self::enRetard($hours);
+        if ($ids === []) {
+            return 0;
+        }
+        // Un nouveau rappel réunit tout ce qui attend, déjà rappelé ou non : jamais un mail par PC.
+        PluginControledepartNotificationTargetPassage::envoyer('relance', $ids);
+        PluginControledepartMoteur::marquerRelance($ids);
+        $task->addVolume(count($ids));
+        return 1;
+    }
+
+    /**
+     * PC demandés, ou rappelés, depuis plus de X heures ouvrées.
+     *
+     * @return int[]
+     */
+    public static function enRetard(int $hours): array
+    {
+        global $DB;
+
+        $ids       = [];
+        $calendars = [];
+        $now       = date('Y-m-d H:i:s');
+        foreach ($DB->request([
+            'SELECT' => ['id', 'entities_id', 'date_demande', 'date_relance'],
+            'FROM'   => PluginControledepartSchema::PREFIX . 'passages',
+            'WHERE'  => ['statut' => 'a_verifier', 'niveau_applique' => ['>=', 3], 'NOT' => ['date_demande' => null]],
+            'ORDER'  => 'date_demande',
+        ]) as $row) {
+            $entity   = (int) $row['entities_id'];
+            $calendars[$entity] ??= (int) Entity::getUsedConfig('calendars_strategy', $entity, 'calendars_id', 0);
+            $since    = max((string) $row['date_demande'], (string) $row['date_relance']);
+            $calendar = new Calendar();
+            if ($calendars[$entity] > 0 && $calendar->getFromDB($calendars[$entity]) && $calendar->hasAWorkingDay()) {
+                // Hors des heures d'ouverture, on attend le matin.
+                $late = $calendar->isAWorkingHour(time()) && $calendar->getActiveTimeBetween($since, $now) >= $hours * HOUR_TIMESTAMP;
+            } else {
+                $late = strtotime($now) - strtotime($since) >= $hours * HOUR_TIMESTAMP;
+            }
+            if ($late) {
+                $ids[] = (int) $row['id'];
+            }
+        }
+        return $ids;
+    }
+}

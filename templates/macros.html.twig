@@ -1,0 +1,94 @@
+{#
+ # Morceaux communs aux pages de Contrôle départ.
+ # Une information n'est jamais donnée par la couleur seule : toujours un texte ou une icône avec.
+ #}
+
+{# Points à vérifier. `prefixe` : nom des champs (« reponses » ou « petites[12] »). Aucun point n'est coché d'avance. #}
+{% macro points(points, prefixe, saisie, id) %}
+   {% for point in points %}
+      {% set nom = prefixe ~ '[' ~ point.code ~ ']' %}
+      {% set champ = id ~ '_' ~ point.code %}
+      {% set lue = saisie[point.code] ?? {} %}
+      {% set choix = lue.reponse ?? '' %}
+      <div class="py-2 border-bottom" data-cd-point>
+         <div class="d-flex flex-wrap align-items-center gap-2">
+            <div class="flex-fill" id="{{ champ }}_titre">
+               {{ point.libelle }}{% if not point.obligatoire %} <span class="text-muted">{{ __('(facultatif)', 'controledepart') }}</span>{% endif %}
+            </div>
+            <div class="btn-group" role="group" aria-labelledby="{{ champ }}_titre">
+               {% for valeur, bouton in {
+                  'ok': ['ti-check', __('OK', 'controledepart'), 'btn-outline-success'],
+                  'defaut': ['ti-x', __('Défaut', 'controledepart'), 'btn-outline-danger'],
+                  'non_applicable': ['ti-minus', __('Non applicable', 'controledepart'), 'btn-outline-secondary'],
+               } %}
+                  <input type="radio" class="btn-check" name="{{ nom }}[reponse]" id="{{ champ }}_{{ valeur }}" value="{{ valeur }}" required autocomplete="off" {{ choix == valeur ? 'checked' }}>
+                  <label class="btn btn-sm {{ bouton[2] }}" for="{{ champ }}_{{ valeur }}"><i class="ti {{ bouton[0] }} me-1" aria-hidden="true"></i>{{ bouton[1] }}</label>
+               {% endfor %}
+            </div>
+         </div>
+         <input type="text" class="form-control mt-2 {{ choix == 'defaut' ? '' : 'd-none' }}" name="{{ nom }}[commentaire]" value="{{ lue.commentaire ?? '' }}" maxlength="1000"
+                placeholder="{{ __('Quel défaut ?', 'controledepart') }}" aria-label="{{ __('Défaut :', 'controledepart') }} {{ point.libelle }}" data-cd-commentaire {{ choix == 'defaut' ? 'required' }}>
+      </div>
+   {% endfor %}
+{% endmacro %}
+
+{# Réponses déjà données. #}
+{% macro reponses(points) %}
+   <ul class="list-unstyled mb-0">
+      {% for point in points %}
+         {% set aspect = {'ok': ['ti-check', 'text-success', __('OK', 'controledepart')], 'defaut': ['ti-x', 'text-danger', __('Défaut', 'controledepart')]}[point.reponse] ?? ['ti-minus', 'text-muted', __('Non applicable', 'controledepart')] %}
+         <li class="d-flex gap-2 py-1">
+            <i class="ti {{ aspect[0] }} {{ aspect[1] }} mt-1" role="img" aria-label="{{ aspect[2] }}" title="{{ aspect[2] }}"></i>
+            <div>
+               {{ point.libelle }}{% if point.valeur %} <span class="text-muted">{{ point.valeur }}</span>{% endif %}
+               {% if point.commentaire %}<div class="{{ point.reponse == 'defaut' ? 'fw-bold' : 'text-muted' }}">{{ point.commentaire }}</div>{% endif %}
+            </div>
+         </li>
+      {% endfor %}
+   </ul>
+{% endmacro %}
+
+{# Champs cachés d'une action. #}
+{% macro action(web, action, champs) %}
+   <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
+   <input type="hidden" name="action" value="{{ action }}">
+   {% for nom, valeur in champs %}<input type="hidden" name="{{ nom }}" value="{{ valeur }}">{% endfor %}
+{% endmacro %}
+
+{# Explication en bulle. #}
+{% macro bulle(texte) %}<i class="ti ti-info-circle text-muted ms-1" role="img" tabindex="0" title="{{ texte }}" aria-label="{{ texte }}" data-bs-toggle="tooltip"></i>{% endmacro %}
+
+{% macro alerte(type, icone, texte) %}
+   <div class="alert alert-{{ type }} d-flex align-items-start" role="{{ type in ['danger', 'warning'] ? 'alert' : 'status' }}">
+      <i class="ti {{ icone }} me-2 mt-1" aria-hidden="true"></i><div>{{ texte }}</div>
+   </div>
+{% endmacro %}
+
+{# Tableau de PC. #}
+{% macro pcs(fiches) %}
+   <div class="table-responsive">
+      <table class="table table-vcenter card-table">
+         <thead><tr>
+            <th>{{ __('Numéro de série', 'controledepart') }}</th><th>{{ __('Modèle', 'controledepart') }}</th><th>{{ __('État', 'controledepart') }}</th>
+            <th>{{ __('Préparé par', 'controledepart') }}</th><th>{{ __('Détail', 'controledepart') }}</th>
+         </tr></thead>
+         <tbody>
+            {% for f in fiches %}
+               <tr>
+                  <td><a href="{{ f.url }}">{{ f.code }}</a></td>
+                  <td>{{ (f.marque ~ ' ' ~ f.modele)|trim }}</td>
+                  <td>{{ f.badge|raw }}</td>
+                  <td>{{ f.tech_nom }}</td>
+                  <td>
+                     {% if f.statut == 'refuse' %}{{ f.refus_motif }}{% if f.refus_precision %} : {{ f.refus_precision }}{% endif %}
+                     {% elseif f.statut in ['valide', 'force'] %}{{ f.valide_par }}, {{ f.date_valide|formatted_datetime }}
+                     {% elseif f.statut == 'parti' %}{{ f.date_sortie|formatted_datetime }}
+                     {% elseif f.statut == 'clos' %}{{ f.cloture_motif }}
+                     {% endif %}
+                  </td>
+               </tr>
+            {% endfor %}
+         </tbody>
+      </table>
+   </div>
+{% endmacro %}

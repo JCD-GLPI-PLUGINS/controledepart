@@ -1,0 +1,18 @@
+{# Fenêtre d'une action : titre, champs (bloc « corps »), un bouton. Variables : cle, titre, action, champs, bouton, icone, couleur, web #}
+{% import '@controledepart/macros.html.twig' as cd %}
+<div class="modal fade" id="cd_{{ cle }}" tabindex="-1" aria-labelledby="cd_{{ cle }}_titre" aria-hidden="true">
+   <div class="modal-dialog">
+      <form class="modal-content" method="post" action="{{ web }}/front/action.php" data-cd-envoi>
+         {{ cd.action(web, action, champs) }}
+         <div class="modal-header">
+            <h4 class="modal-title" id="cd_{{ cle }}_titre">{{ titre }}</h4>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ __('Close') }}"></button>
+         </div>
+         <div class="modal-body">{% block corps %}{% endblock %}</div>
+         <div class="modal-footer">
+            <button type="button" class="btn btn-link me-auto" data-bs-dismiss="modal">{{ _x('button', 'Cancel') }}</button>
+            <button type="submit" class="btn btn-{{ couleur|default('primary') }}"><i class="ti {{ icone|default('ti-check') }} me-1" aria-hidden="true"></i>{{ bouton }}</button>
+         </div>
+      </form>
+   </div>
+</div>

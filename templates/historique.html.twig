@@ -1,0 +1,20 @@
+{# Historique d'une fiche ou d'un lot, du plus récent au plus ancien. #}
+{% if lignes is empty %}
+   <p class="text-muted">{{ __('Rien pour le moment.', 'controledepart') }}</p>
+{% else %}
+   <div class="table-responsive">
+      <table class="table table-vcenter card-table">
+         <thead><tr><th>{{ __('Date') }}</th><th>{{ __('Personne', 'controledepart') }}</th><th>{{ __('Action', 'controledepart') }}</th><th>{{ __('Détail', 'controledepart') }}</th></tr></thead>
+         <tbody>
+            {% for ligne in lignes %}
+               <tr>
+                  <td class="text-nowrap">{{ ligne.date_creation|formatted_datetime }}</td>
+                  <td>{{ ligne.auteur }}</td>
+                  <td class="text-nowrap"><i class="ti {{ ligne.icone }} me-1" aria-hidden="true"></i>{{ ligne.libelle }}</td>
+                  <td>{{ ligne.message }}</td>
+               </tr>
+            {% endfor %}
+         </tbody>
+      </table>
+   </div>
+{% endif %}

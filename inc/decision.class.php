@@ -1,0 +1,164 @@
+<?php
+
+if (!defined('GLPI_ROOT')) {
+    die("Sorry. You can't access this file directly");
+}
+
+/**
+ * « Ce PC peut-il partir ? » La réponse se calcule ici et nulle part ailleurs : écrans, tickets, bons de livraison et
+ * outils reliés lisent tous `autorise`.
+ *
+ * Niveau 4 : non autorisé tant que ce n'est pas validé. Niveau 3 : autorisé, avec un avertissement.
+ */
+class PluginControledepartDecision
+{
+    /**
+     * Décision pour un PC.
+     *
+     * @param array<string,mixed> $f ligne de la table des fiches
+     * @return array{autorise:bool,avertissement:bool,motif:string,message:string,niveau:int}
+     */
+    public static function pourFiche(array $f): array
+    {
+        $level  = (int) $f['niveau_applique'];
+        $code   = (string) $f['code'];
+        $answer = static fn(bool $ok, bool $warn, string $why, string $text): array
+            => ['autorise' => $ok, 'avertissement' => $warn, 'motif' => $why, 'message' => $text, 'niveau' => $level];
+
+        switch ($f['statut']) {
+            case 'parti':
+                return $answer(false, false, 'deja_parti', sprintf(__('%1$s : déjà parti le %2$s.', 'controledepart'), $code, Html::convDateTime($f['date_sortie'])));
+            case 'valide':
+                return $answer(true, false, 'valide', sprintf(__('%1$s : validé par %2$s.', 'controledepart'), $code, $f['valide_par']));
+            case 'force':
+                return $answer(true, false, 'force', sprintf(__('%1$s : départ forcé par %2$s.', 'controledepart'), $code, $f['valide_par']));
+            case 'clos':
+                $why  = 'clos';
+                $text = sprintf(__('%1$s : fiche fermée (%2$s). Faire un nouveau contrôle.', 'controledepart'), $code, $f['cloture_motif']);
+                break;
+            default:
+                if ($f['type_sortie'] === 'envoi_constructeur' && $f['statut'] === 'controle') {
+                    return $answer(true, false, 'non_concerne', sprintf(__('%s : envoi chez le constructeur, pas de validation.', 'controledepart'), $code));
+                }
+                if (!PluginControledepartConfig::typeConcerne((string) $f['type_appareil'])) {
+                    return $answer(true, false, 'non_concerne', sprintf(__('%s : ce type de matériel n\'est pas concerné.', 'controledepart'), $code));
+                }
+                if ($level <= 2) {
+                    return $answer(true, false, 'niveau_libre', sprintf(__('%s : départ libre pour ce client.', 'controledepart'), $code));
+                }
+                $why  = $f['statut'] === 'controle' ? 'a_verifier' : (string) $f['statut'];
+                $text = match ($why) {
+                    'refuse'     => sprintf(__('%1$s : refusé par %2$s (%3$s). Corriger, puis refaire le contrôle.', 'controledepart'), $code, $f['refus_par'], $f['refus_motif']),
+                    'a_verifier' => sprintf(__('%s : en attente d\'un responsable.', 'controledepart'), $code),
+                    default      => $f['origine'] === 'sav' && (int) $f['liste_ok'] === 1 && $f['socle_attendu'] && $f['socle_ok'] === null
+                        ? sprintf(__('%s : contrôle après réinstallation pas encore fait.', 'controledepart'), $code)
+                        : sprintf(__('%s : contrôle pas terminé. Le finir, puis le faire valider.', 'controledepart'), $code),
+                };
+        }
+        if ($level <= 2) {
+            return $answer(true, false, 'niveau_libre', sprintf(__('%s : départ libre pour ce client.', 'controledepart'), $code));
+        }
+        return $answer($level === 3, $level === 3, $why, $text);
+    }
+
+    /**
+     * Décision pour plusieurs PC : lot, ticket, bon de livraison. Ne compte que les PC restants.
+     *
+     * @param array<int,array<string,mixed>> $rows
+     * @param int|null $attendus PC attendus dans le lot, déjà partis compris ; null : ceux qui sont là
+     * @return array{autorise:bool,avertissement:bool,motif:string,message:string,niveau:int,total:int,valides:int,bloquants:array}
+     */
+    public static function pourPlusieurs(array $rows, ?int $attendus = null): array
+    {
+        $gone = 0;
+        $left = [];
+        foreach ($rows as $f) {
+            if ($f['statut'] === 'parti') {
+                $gone++;
+            } elseif ($f['statut'] !== 'clos') {
+                $left[] = $f;
+            }
+        }
+        $total   = max(count($left), ($attendus ?? 0) - $gone);
+        $level   = 1;
+        $ok      = 0;
+        $pending = [];
+        foreach ($left as $f) {
+            $one   = self::pourFiche($f);
+            $level = max($level, $one['niveau']);
+            if ($one['autorise'] && !$one['avertissement']) {
+                $ok++;
+            } else {
+                $pending[] = $one + ['fiche' => $f];
+            }
+        }
+        $base = ['niveau' => $level, 'total' => $total, 'valides' => $ok, 'bloquants' => $pending];
+
+        if ($left === []) {
+            $last = $rows === [] ? null : end($rows);
+            return ($last !== null && $gone > 0
+                ? ['autorise' => false, 'avertissement' => false, 'motif' => 'deja_parti', 'message' => __('Tous les PC sont déjà partis.', 'controledepart')]
+                : ['autorise' => false, 'avertissement' => false, 'motif' => $last === null ? 'inconnu' : 'clos', 'message' => __('Aucun PC à faire partir.', 'controledepart')]) + $base;
+        }
+        if ($pending === [] && ($ok >= $total || $level <= 2)) {
+            $why = array_values(array_unique(array_map(static fn(array $f): string => self::pourFiche($f)['motif'], $left)));
+            return ['autorise' => true, 'avertissement' => false, 'motif' => count($why) === 1 ? $why[0] : 'valide',
+                    'message' => count($left) === 1 ? self::pourFiche($left[0])['message'] : sprintf(__('%d PC peuvent partir.', 'controledepart'), count($left))] + $base;
+        }
+        // Tous dans le même état : ce motif. Sinon, le lot est incomplet.
+        $why  = array_values(array_unique(array_column($pending, 'motif')));
+        $same = count($why) === 1 && count($pending) === $total;
+        $free = $level <= 3 && array_filter($pending, static fn(array $p): bool => !$p['autorise']) === [];
+        return [
+            'autorise'      => $free,
+            'avertissement' => $free,
+            'motif'         => $same ? $why[0] : 'incomplet',
+            'message'       => count($pending) === 1 && $total === 1
+                ? $pending[0]['message']
+                : sprintf(_n('%1$d PC validé sur %2$d.', '%1$d PC validés sur %2$d.', $ok, 'controledepart'), $ok, $total)
+                    . ($pending === [] ? '' : ' ' . implode(' ', array_slice(array_column($pending, 'message'), 0, 3)) . (count($pending) > 3 ? ' …' : '')),
+        ] + $base;
+    }
+
+    /** @return array<int,array<string,mixed>> fiches d'un ticket, actives d'abord */
+    public static function fichesDuTicket(int $tickets_id): array
+    {
+        global $DB;
+        if ($tickets_id <= 0) {
+            return [];
+        }
+        return iterator_to_array($DB->request([
+            'FROM'  => PluginControledepartSchema::PREFIX . 'passages',
+            'WHERE' => ['tickets_id' => $tickets_id],
+            'ORDER' => [new \Glpi\DBAL\QueryExpression('(`code_actif` IS NULL) ASC'), 'id'],
+        ]), false);
+    }
+
+    /**
+     * Fiches actives non validées d'un ticket.
+     *
+     * @return array{bloquants:array,avertis:array} chacun : décisions avec leur fiche
+     */
+    public static function ticket(int $tickets_id): array
+    {
+        return self::trier(self::fichesDuTicket($tickets_id));
+    }
+
+    /** Sépare ce qui bloque (niveau 4) de ce qui aurait été bloqué (niveau 3). PC partis ou fiches fermées : ignorés. */
+    public static function trier(array $rows): array
+    {
+        $result = ['bloquants' => [], 'avertis' => []];
+        foreach ($rows as $f) {
+            if (!in_array($f['statut'], PluginControledepartPassage::ACTIFS, true)) {
+                continue;
+            }
+            $one = self::pourFiche($f) + ['fiche' => $f];
+            if (!$one['autorise']) {
+                $result['bloquants'][] = $one;
+            } elseif ($one['avertissement']) {
+                $result['avertis'][] = $one;
+            }
+        }
+        return $result;
+    }
+}

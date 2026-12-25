@@ -1,0 +1,34 @@
+{# Feuille A4 à imprimer, page seule. Variables : type (numero, bon), f, barres, nom, logo #}
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+   <meta charset="utf-8">
+   <title>{{ type == 'bon' ? __('Bon à partir', 'controledepart') : __('Numéro du PC', 'controledepart') }} {{ f.code }}</title>
+   <style>
+      @page { size: A4; margin: 20mm; }
+      body { font-family: Arial, Helvetica, sans-serif; color: #000; background: #fff; margin: 20mm auto; max-width: 170mm; text-align: center; }
+      .tete { display: flex; align-items: center; justify-content: center; gap: 8mm; margin-bottom: 10mm; font-size: 14pt; }
+      .tete img { max-height: 20mm; max-width: 60mm; }
+      h1 { font-size: 30pt; margin: 0 0 8mm; }
+      .code { font-size: 22pt; font-weight: bold; letter-spacing: 1px; margin: 4mm 0 10mm; word-break: break-all; }
+      svg { max-width: 100%; height: 25mm; }
+      table { margin: 0 auto; border-collapse: collapse; font-size: 13pt; text-align: left; }
+      td { padding: 2mm 4mm; border-bottom: 1px solid #999; }
+      .note { margin-top: 10mm; font-size: 10pt; }
+      button { display: block; margin: 0 auto 10mm; font-size: 12pt; padding: 8px 16px; }
+      @media print { body { margin: 0; } button { display: none; } }
+   </style>
+</head>
+<body>
+   <button type="button" onclick="window.print()">{{ __('Imprimer', 'controledepart') }}</button>
+   {% if type == 'bon' and (logo or nom) %}<div class="tete">{% if logo %}<img src="{{ logo }}" alt="">{% endif %}{% if nom %}<span>{{ nom }}</span>{% endif %}</div>{% endif %}
+   {% if type == 'bon' %}<h1>{{ __('Bon à partir', 'controledepart') }}</h1>{% endif %}
+   {{ barres|raw }}
+   <div class="code">{{ f.code }}</div>
+   <table>
+      {% for ligne in lignes %}{% if ligne[1] %}<tr><td>{{ ligne[0] }}</td><td><strong>{{ ligne[1] }}</strong></td></tr>{% endif %}{% endfor %}
+   </table>
+   {% if type == 'bon' %}<p class="note">{{ __('Cette feuille n\'autorise rien : scanner le numéro au départ.', 'controledepart') }}</p>
+   {% elseif f.numero_interne %}<p class="note">{{ __('Numéro interne : à coller sur le PC, il remplace le numéro de série.', 'controledepart') }}</p>{% endif %}
+</body>
+</html>
