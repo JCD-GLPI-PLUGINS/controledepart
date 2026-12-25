@@ -30,6 +30,8 @@ function plugin_init_controledepart(): void
     if (!Plugin::isPluginActive($key)) {
         return;
     }
+    // Fuseau de GLPI, relevé avant qu'un autre plugin n'en change le temps d'un PDF.
+    defined('PLUGIN_CONTROLEDEPART_FUSEAU') || define('PLUGIN_CONTROLEDEPART_FUSEAU', date_default_timezone_get());
 
     // Les appels des outils reliés n'ont pas de session : chaque script vérifie lui-même sa clé de liaison.
     Firewall::addPluginStrategyForLegacyScripts($key, '#^/api/[a-z]+\.php$#', Firewall::STRATEGY_NO_CHECK);

@@ -41,6 +41,7 @@ class PluginControledepartHistorique extends CommonGLPI
             'aurait_bloque'    => [__('Aurait été bloqué au niveau 4', 'controledepart'), 'ti-alert-triangle'],
             'refus_depart'     => [__('Départ bloqué', 'controledepart'), 'ti-lock'],
             'retour'           => [__('Départ annulé', 'controledepart'), 'ti-truck-return'],
+            'rouvert'          => [__('Ticket rouvert', 'controledepart'), 'ti-ticket'],
             'cloture'          => [__('Fermée sans départ', 'controledepart'), 'ti-archive'],
             'dossier'          => [__('Dossier modifié', 'controledepart'), 'ti-pencil'],
             'numero'           => [__('Numéro modifié', 'controledepart'), 'ti-barcode'],

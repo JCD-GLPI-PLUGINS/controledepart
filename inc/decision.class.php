@@ -145,15 +145,41 @@ class PluginControledepartDecision
         return self::trier(self::fichesDuTicket($tickets_id));
     }
 
-    /** Sépare ce qui bloque (niveau 4) de ce qui aurait été bloqué (niveau 3). PC partis ou fiches fermées : ignorés. */
-    public static function trier(array $rows): array
+    /**
+     * Décision pour un PC et le bon qui l'accompagne : un PC validé ne part pas avec le bon d'un autre.
+     *
+     * @param string $comparaison conforme, different, non_verifiable, ou vide sans bon
+     * @param string $numero      numéro du bon, pour le message
+     */
+    public static function avecBon(array $f, string $comparaison, string $numero): array
+    {
+        $one = self::pourFiche($f);
+        // Un départ forcé l'est en connaissance de cause. Un envoi chez le constructeur n'a pas de bon du client.
+        if ($comparaison !== 'different' || $one['motif'] !== 'valide' || $one['niveau'] < 3) {
+            return $one;
+        }
+        return [
+            'autorise'      => $one['niveau'] === 3,
+            'avertissement' => $one['niveau'] === 3,
+            'motif'         => 'bl_different',
+            'message'       => sprintf(__('%1$s : le bon %2$s porte un autre numéro de série. Vérifier le PC et le bon.', 'controledepart'), $f['code'], $numero),
+            'niveau'        => $one['niveau'],
+        ];
+    }
+
+    /**
+     * Sépare ce qui bloque (niveau 4) de ce qui aurait été bloqué (niveau 3). PC partis ou fiches fermées : ignorés.
+     *
+     * @param array<int,string> $comparaisons fiche => comparaison avec le bon $numero
+     */
+    public static function trier(array $rows, array $comparaisons = [], string $numero = ''): array
     {
         $result = ['bloquants' => [], 'avertis' => []];
         foreach ($rows as $f) {
             if (!in_array($f['statut'], PluginControledepartPassage::ACTIFS, true)) {
                 continue;
             }
-            $one = self::pourFiche($f) + ['fiche' => $f];
+            $one = self::avecBon($f, $comparaisons[(int) $f['id']] ?? '', $numero) + ['fiche' => $f];
             if (!$one['autorise']) {
                 $result['bloquants'][] = $one;
             } elseif ($one['avertissement']) {

@@ -19,8 +19,8 @@
                <div class="col-md-6">
                   <div class="form-label">{{ __('Neuf ou SAV ?', 'controledepart') }}</div>
                   <div class="btn-group w-100" role="group" aria-label="{{ __('Neuf ou SAV ?', 'controledepart') }}">
-                     <input type="radio" class="btn-check" name="origine" id="cd_neuf" value="neuf" {{ v.origine == 'neuf' ? 'checked' }}><label class="btn" for="cd_neuf"><i class="ti ti-box me-1" aria-hidden="true"></i>{{ __('PC neuf', 'controledepart') }}</label>
-                     <input type="radio" class="btn-check" name="origine" id="cd_sav" value="sav" {{ v.origine == 'sav' ? 'checked' }}><label class="btn" for="cd_sav"><i class="ti ti-tool me-1" aria-hidden="true"></i>{{ __('SAV', 'controledepart') }}</label>
+                     <input type="radio" class="btn-check" name="origine" id="cd_neuf" value="neuf" {{ v.origine == 'neuf' ? 'checked' }}><label class="btn btn-outline-secondary" for="cd_neuf"><i class="ti ti-box me-1" aria-hidden="true"></i>{{ __('PC neuf', 'controledepart') }}</label>
+                     <input type="radio" class="btn-check" name="origine" id="cd_sav" value="sav" {{ v.origine == 'sav' ? 'checked' }}><label class="btn btn-outline-secondary" for="cd_sav"><i class="ti ti-tool me-1" aria-hidden="true"></i>{{ __('SAV', 'controledepart') }}</label>
                   </div>
                </div>
                <div class="col-md-6 {{ v.origine == 'sav' ? '' : 'd-none' }}" data-cd-si="sav">
@@ -95,7 +95,7 @@
                   <div class="flex-fill" id="cd_ouvert_titre">{{ __('PC ouvert ?', 'controledepart') }}{% if pc.origine != 'sav' %} <span class="text-muted">{{ __('(facultatif)', 'controledepart') }}</span>{% endif %}</div>
                   <div class="btn-group" role="group" aria-labelledby="cd_ouvert_titre">
                      {% for valeur, nom in {'1': _x('answer', 'Oui', 'controledepart'), '0': _x('answer', 'Non', 'controledepart')} %}
-                        <input type="radio" class="btn-check" name="pc_ouvert" id="cd_ouvert_{{ valeur }}" value="{{ valeur }}" autocomplete="off" {{ pc.origine == 'sav' ? 'required' }} {{ pc.ouvert is same as(valeur ~ '') ? 'checked' }}><label class="btn btn-sm" for="cd_ouvert_{{ valeur }}">{{ nom }}</label>
+                        <input type="radio" class="btn-check" name="pc_ouvert" id="cd_ouvert_{{ valeur }}" value="{{ valeur }}" autocomplete="off" {{ pc.origine == 'sav' ? 'required' }} {{ pc.ouvert is same as(valeur ~ '') ? 'checked' }}><label class="btn btn-sm py-2 py-md-1 btn-outline-secondary" for="cd_ouvert_{{ valeur }}">{{ nom }}</label>
                      {% endfor %}
                   </div>
                </div>

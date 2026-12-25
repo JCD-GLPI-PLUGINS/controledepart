@@ -72,6 +72,15 @@ class PluginControledepartTicket extends CommonGLPI
         return false;
     }
 
+    /** PC déjà suivi sur un autre ticket : ce qui empêche de le prendre ici, ou vide. Ancien ticket résolu : nouveau passage. */
+    public static function dejaAilleurs(array $f, int $tickets_id): string
+    {
+        $other = (int) $f['tickets_id'];
+        return $tickets_id > 0 && $other > 0 && $other !== $tickets_id && self::estOuvert($other)
+            ? sprintf(__('Le PC %1$s est déjà suivi sur le ticket %2$d, encore ouvert. Vérifier le numéro, ou demander à un responsable de fermer l\'autre fiche.', 'controledepart'), $f['code'], $other)
+            : '';
+    }
+
     /** « Aucun matériel concerné », répondu pour ce ticket. */
     public static function sansMateriel(int $tickets_id): bool
     {
@@ -102,15 +111,47 @@ class PluginControledepartTicket extends CommonGLPI
         PluginControledepartHistorique::ajouter(['tickets_id' => $tickets_id], 'aucun_materiel', __('Réponse annulée', 'controledepart'));
     }
 
-    /** Ticket d'atelier sans fiche ni réponse : au niveau 3 ou 4, il faut l'un ou l'autre. @return int niveau, 0 sinon */
-    public static function reponseAttendue(int $tickets_id, int $entities_id): int
+    /**
+     * Ticket d'atelier sans fiche ni réponse : au niveau 3 ou 4, il faut l'un ou l'autre.
+     *
+     * Ticket rouvert après le départ de ses PC : rien ne dit qu'ils sont revenus. Un contrôle n'est attendu que si la
+     * personne dit que le PC est à l'atelier.
+     *
+     * @param int|null $entities_id null : client du ticket, relu
+     * @param bool     $atelier     vrai quand la personne vient de dire que le PC est à l'atelier
+     * @return int niveau, 0 sinon
+     */
+    public static function reponseAttendue(int $tickets_id, ?int $entities_id = null, bool $atelier = false): int
     {
+        global $DB;
+
+        $entities_id ??= (int) ($DB->request(['SELECT' => 'entities_id', 'FROM' => 'glpi_tickets', 'WHERE' => ['id' => $tickets_id]])->current()['entities_id'] ?? 0);
         $level = PluginControledepartConfig::niveau('sav', $entities_id);
-        if ($level < 3 || !self::estAtelier($tickets_id) || self::sansMateriel($tickets_id)
-            || countElementsInTable(PluginControledepartPassage::getTable(), ['tickets_id' => $tickets_id]) > 0) {
+        if ($level < 3 || (!$atelier && !self::estAtelier($tickets_id)) || self::sansMateriel($tickets_id)
+            || (countElementsInTable(PluginControledepartPassage::getTable(), ['tickets_id' => $tickets_id]) > 0 && !($atelier && self::rouvertDepuis($tickets_id)))) {
             return 0;
         }
         return $level;
+    }
+
+    /** Ticket rouvert après le départ de tous ses PC, sans fiche depuis. */
+    private static function rouvertDepuis(int $tickets_id): bool
+    {
+        global $DB;
+
+        $last = $DB->request(['SELECT' => ['MAX' => 'date_creation AS le'], 'FROM' => PluginControledepartSchema::PREFIX . 'evenements', 'WHERE' => ['tickets_id' => $tickets_id, 'action' => 'rouvert']])->current()['le'] ?? null;
+        return $last !== null && countElementsInTable(PluginControledepartPassage::getTable(), [
+            'tickets_id' => $tickets_id,
+            'OR'         => ['statut' => PluginControledepartPassage::ACTIFS, 'date_creation' => ['>=', $last], 'date_sortie' => ['>', $last]],
+        ]) === 0;
+    }
+
+    /** Ce PC est parti, puis son ticket a été rouvert : il est peut-être revenu. */
+    public static function peutEtreRevenu(array $f): bool
+    {
+        return $f['statut'] === 'parti' && countElementsInTable(PluginControledepartSchema::PREFIX . 'evenements', [
+            'fiches_id' => $f['id'], 'action' => 'rouvert', 'date_creation' => ['>=', $f['date_sortie']],
+        ]) > 0;
     }
 
     // ---- Résolution et clôture ---------------------------------------------------------------------------------------

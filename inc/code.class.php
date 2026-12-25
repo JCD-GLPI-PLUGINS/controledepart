@@ -52,6 +52,20 @@ class PluginControledepartCode
         return isset($known[$extra][self::simplifier($code)]);
     }
 
+    /** Numéro d'inventaire d'un matériel de GLPI, et numéro de série d'aucun : ce n'est sans doute pas le bon. */
+    public static function estInventaire(string $code): bool
+    {
+        if ($code === '') {
+            return false;
+        }
+        foreach ([Computer::class, Monitor::class, Printer::class, Peripheral::class] as $itemtype) {
+            if (countElementsInTable($itemtype::getTable(), ['serial' => $code, 'is_deleted' => 0]) > 0) {
+                return false;
+            }
+        }
+        return countElementsInTable(Computer::getTable(), ['otherserial' => $code, 'is_deleted' => 0]) > 0;
+    }
+
     private static function simplifier($text): string
     {
         return str_replace('.', '', self::nettoyer($text));

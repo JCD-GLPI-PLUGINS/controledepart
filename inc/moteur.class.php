@@ -50,7 +50,7 @@ class PluginControledepartMoteur
         $lock = $DB->quote('controledepart_' . md5((string) $DB->dbdefault));
         $row  = $DB->doQuery("SELECT GET_LOCK($lock, " . self::ATTENTE . ') AS ok')->fetch_assoc();
         if ((int) ($row['ok'] ?? 0) !== 1) {
-            throw new PluginControledepartRefus(__('Un autre enregistrement est en cours. Recommencer dans quelques secondes.', 'controledepart'));
+            throw new PluginControledepartOccupe(__('Un autre enregistrement est en cours. Recommencer dans quelques secondes.', 'controledepart'));
         }
         self::$depth   = 1;
         self::$lots    = [];
@@ -88,6 +88,22 @@ class PluginControledepartMoteur
             self::sansErreur(static fn() => Plugin::doHook('controledepart_ticket', ['tickets_id' => $tickets_id]));
         }
         return $result;
+    }
+
+    /** Fait tout ce que ferait l'action, règles comprises, puis l'annule : rien ne reste, aucun mail ne part. */
+    public static function essayer(callable $action): void
+    {
+        $end = new RuntimeException();
+        try {
+            self::executer(static function () use ($action, $end): void {
+                $action();
+                throw $end;
+            });
+        } catch (RuntimeException $e) {
+            if ($e !== $end) {
+                throw $e;
+            }
+        }
     }
 
     /** Un mail qui ne part pas ne fait pas échouer une validation déjà enregistrée. */
@@ -264,7 +280,8 @@ class PluginControledepartMoteur
      *
      * Clés de $c : fiches_id ou code (ou sans_numero), origine, tickets_id, entities_id, commande, quantite,
      * type_appareil, type_sortie, pc_ouvert, marque, modele, reponses, source (glpi, rapport), collegue (faire vérifier
-     * par quelqu'un d'autre), attendre (d'autres PC suivent : ne pas envoyer la demande tout de suite).
+     * par quelqu'un d'autre), refait (« Refaire le contrôle » : compte même si les réponses n'ont pas changé), attendre
+     * (d'autres PC suivent : ne pas envoyer la demande tout de suite).
      *
      * @return array<string,mixed>|null la fiche ; null quand le niveau du client est « Rapport seul »
      */
@@ -276,7 +293,7 @@ class PluginControledepartMoteur
             if ($f === null) {
                 return null;
             }
-            if (($c['source'] ?? '') === 'rapport' && self::inchange($f, $c)) {
+            if (($c['source'] ?? '') === 'rapport' && empty($c['refait']) && self::inchange($f, $c)) {
                 // Rapport régénéré sans changement, par qui que ce soit : la fiche et sa validation restent.
                 return $f;
             }
@@ -387,12 +404,9 @@ class PluginControledepartMoteur
         }
 
         if ($f !== null && $tickets_id > 0 && (int) $f['tickets_id'] > 0 && (int) $f['tickets_id'] !== $tickets_id) {
-            if (PluginControledepartTicket::estOuvert((int) $f['tickets_id'])) {
-                throw new PluginControledepartRefus(sprintf(
-                    __('Le PC %1$s est déjà suivi sur le ticket %2$d, encore ouvert. Vérifier le numéro, ou demander à un responsable de fermer l\'autre fiche.', 'controledepart'),
-                    $code,
-                    $f['tickets_id']
-                ));
+            $elsewhere = PluginControledepartTicket::dejaAilleurs($f, $tickets_id);
+            if ($elsewhere !== '') {
+                throw new PluginControledepartRefus($elsewhere);
             }
             // Le PC est revenu sans que son départ ait été enregistré : c'est un nouveau passage.
             $reason = sprintf(__('Nouveau passage, ticket %d', 'controledepart'), $tickets_id);
@@ -1093,7 +1107,9 @@ class PluginControledepartMoteur
             foreach (array_unique($ids) as $id) {
                 $f = self::fiche((int) $id);
                 $now = PluginControledepartDecision::pourFiche($f);
-                if (!in_array($f['statut'], PluginControledepartPassage::ACTIFS, true) || ($now['autorise'] && !$now['avertissement'])) {
+                // Un PC validé dont le bon porte un autre numéro de série est arrêté lui aussi.
+                $free = $now['autorise'] && !$now['avertissement'] && ($now['motif'] !== 'valide' || !PluginControledepartBon::different((int) $f['id']));
+                if (!in_array($f['statut'], PluginControledepartPassage::ACTIFS, true) || $free) {
                     continue;
                 }
                 $was = $f['statut'];
@@ -1407,12 +1423,13 @@ class PluginControledepartMoteur
      * n'était pas autorisé, les responsables sont prévenus.
      *
      * @param int[] $ids
-     * @param array $c source, mode, operateur, colis, transporteur, poste, date, evenement_id, code, forcage
+     * @param array $c         source, mode, operateur, colis, transporteur, poste, date, evenement_id, code, forcage
+     * @param array $decisions fiche => décision, quand la fiche seule ne dit pas tout (bon d'un autre PC, code inconnu)
      * @return array{partis:int[],non_autorises:int[],deja:int[]}
      */
-    public static function enregistrerSortie(array $ids, array $c = []): array
+    public static function enregistrerSortie(array $ids, array $c = [], array $decisions = []): array
     {
-        return self::executer(static function () use ($ids, $c): array {
+        return self::executer(static function () use ($ids, $c, $decisions): array {
             global $DB;
 
             $result = ['partis' => [], 'non_autorises' => [], 'deja' => []];
@@ -1424,7 +1441,7 @@ class PluginControledepartMoteur
                     $result['deja'][] = $id;
                     continue;
                 }
-                $decision = PluginControledepartDecision::pourFiche($f);
+                $decision = $decisions[$id] ?? PluginControledepartDecision::pourFiche($f);
                 if ($was === 'clos') {
                     // Fiche fermée sans départ, et le PC part quand même : elle reste fermée, son départ se voit.
                     self::ecrire($f, ['depart_non_controle' => $decision['autorise'] ? 0 : 1, 'date_sortie' => $date, 'sortie_mode' => (string) ($c['mode'] ?? '')]);
@@ -1438,21 +1455,7 @@ class PluginControledepartMoteur
                         'auto_valide'         => $f['auto_valide'],
                     ]);
                 }
-                $DB->insert(self::table('sorties'), [
-                    'fiches_id'     => $id,
-                    'evenement_id'  => (string) ($c['evenement_id'] ?? ''),
-                    'source'        => (string) ($c['source'] ?? 'glpi'),
-                    'mode'          => (string) ($c['mode'] ?? ''),
-                    'code'          => mb_substr((string) ($c['code'] ?? $f['code']), 0, 255),
-                    'colis'         => mb_substr((string) ($c['colis'] ?? ''), 0, 255),
-                    'transporteur'  => mb_substr((string) ($c['transporteur'] ?? ''), 0, 255),
-                    'operateur'     => mb_substr((string) ($c['operateur'] ?? PluginControledepartHistorique::acteur()[1]), 0, 255),
-                    'poste'         => mb_substr((string) ($c['poste'] ?? ''), 0, 255),
-                    'autorisee'     => (int) $decision['autorise'],
-                    'forcage'       => empty($c['forcage']) ? null : json_encode($c['forcage'], JSON_UNESCAPED_UNICODE),
-                    'date_sortie'   => $date,
-                    'date_creation' => self::now(),
-                ]);
+                $DB->insert(self::table('sorties'), self::ligneSortie($id, $c + ['code' => $f['code'], 'date' => $date], (bool) $decision['autorise']));
                 self::noter($f, 'depart', (string) ($c['detail'] ?? ''), ['avant' => $was]);
                 $result['partis'][] = $id;
                 if (!$decision['autorise']) {
@@ -1467,7 +1470,122 @@ class PluginControledepartMoteur
         });
     }
 
-    /** Signature refusée ou acceptée malgré tout, départ libre au niveau 3 : la trace reste, comptée une fois par PC. */
+    /** @return array<string,mixed> */
+    private static function ligneSortie(int $fiches_id, array $c, bool $allowed): array
+    {
+        $text = static fn(string $key, int $max, string $default = ''): string => mb_substr((string) ($c[$key] ?? $default), 0, $max);
+        return [
+            'fiches_id'     => $fiches_id,
+            'evenement_id'  => $text('evenement_id', 36),
+            'source'        => $text('source', 16, 'glpi'),
+            'mode'          => $text('mode', 20),
+            'code'          => $text('code', 255),
+            'colis'         => $text('colis', 255),
+            'transporteur'  => $text('transporteur', 255),
+            'operateur'     => $text('operateur', 255, PluginControledepartHistorique::acteur()[1]),
+            'poste'         => $text('poste', 255),
+            'autorisee'     => (int) $allowed,
+            'forcage'       => empty($c['forcage']) ? null : json_encode($c['forcage'], JSON_UNESCAPED_UNICODE),
+            'date_sortie'   => $c['date'] ?? self::now(),
+            'date_creation' => self::now(),
+        ];
+    }
+
+    /** Un PC jamais contrôlé vient de partir : une fiche est créée pour que son départ se voie. */
+    private static function partiSansControle(array $f, int $level, bool $free, string $message, array $context): array
+    {
+        self::ecrire($f, ['niveau' => $level, 'niveau_applique' => $level]);
+        return self::enregistrerSortie([(int) $f['id']], $context, [(int) $f['id'] => [
+            'autorise' => $free, 'avertissement' => $free, 'motif' => 'inconnu', 'message' => $message, 'niveau' => $level,
+        ]]);
+    }
+
+    /**
+     * Départ d'une signature. Déjà faite, elle ne peut plus être refusée : si un autre enregistrement est en cours, ou en cas
+     * de panne, la tâche automatique s'en charge.
+     *
+     * @param array $data fiches (PC qui partent), decisions (fiche => décision du moment, restés là compris), ticket et
+     *                    niveau (ticket d'atelier sans fiche), contexte (comme enregistrerSortie)
+     * @param bool  $later sans même essayer maintenant
+     * @return array{partis:int[],non_autorises:int[],deja:int[],plus_tard:bool}
+     */
+    public static function enregistrerSignature(array $data, bool $later = false): array
+    {
+        $none = ['partis' => [], 'non_autorises' => [], 'deja' => [], 'plus_tard' => false];
+        if ($data['fiches'] === [] && $data['decisions'] === [] && $data['ticket'] === 0) {
+            return $none;
+        }
+        try {
+            return $later ? self::departPlusTard($data) + $none : self::departSigne($data) + $none;
+        } catch (Throwable $e) {
+            PluginControledepartJournal::panne($e);
+            return self::departPlusTard($data) + $none;
+        }
+    }
+
+    private static function departPlusTard(array $data): array
+    {
+        $data['contexte'] += ['operateur' => PluginControledepartHistorique::acteur()[1]];
+        self::aReprendre('depart', (int) $data['ticket'], 0, $data);
+        return ['plus_tard' => true];
+    }
+
+    private static function departSigne(array $data): array
+    {
+        return self::executer(static function () use ($data): array {
+            global $DB;
+
+            $detail = (string) ($data['contexte']['detail'] ?? '');
+            $result = self::enregistrerSortie($data['fiches'], $data['contexte'], $data['decisions']);
+            // Restés là, ces PC auraient dû arrêter la signature.
+            $stopped = [];
+            foreach (array_diff_key($data['decisions'], array_flip($data['fiches'])) as $id => $one) {
+                if ($one['autorise']) {
+                    self::noterAuraitBloque([(int) $id], trim($detail . ' : ' . $one['message'], ' :'));
+                } else {
+                    $stopped[] = $one + ['fiche' => self::fiche((int) $id)];
+                }
+            }
+            if ($stopped !== []) {
+                self::signaler($stopped, $detail);
+            }
+            // Une seconde page de la même signature trouve la fiche déjà créée.
+            $tickets_id = (int) $data['ticket'];
+            $ticket     = $tickets_id > 0 && PluginControledepartTicket::reponseAttendue($tickets_id, null, true) > 0
+                ? $DB->request(['SELECT' => 'entities_id', 'FROM' => 'glpi_tickets', 'WHERE' => ['id' => $tickets_id]])->current() : null;
+            if ($ticket !== null) {
+                $f    = self::creer([], 'sav', $tickets_id, (int) $ticket['entities_id'], PluginControledepartCode::nouveauNumero(), '');
+                $gone = self::partiSansControle($f, (int) $data['niveau'], $data['niveau'] <= 3, __('Aucun contrôle fait pour ce ticket d\'atelier.', 'controledepart'), $data['contexte']);
+                foreach ($gone as $key => $ids) {
+                    $result[$key] = array_merge($result[$key], $ids);
+                }
+            }
+            return $result;
+        });
+    }
+
+    /** Une signature vient d'être refusée : la trace dit laquelle, et pourquoi. */
+    public static function noterRefusDepart(array $decisions, string $detail): void
+    {
+        self::executer(static function () use ($decisions, $detail): void {
+            foreach ($decisions as $one) {
+                self::noter($one['fiche'], 'refus_depart', ($detail !== '' ? $detail . ' : ' : '') . $one['message']);
+            }
+        });
+    }
+
+    /** Un document déjà signé apparaît pour des PC non validés : la fiche ne change pas, les responsables sont prévenus. */
+    public static function signaler(array $decisions, string $detail): void
+    {
+        self::executer(static function () use ($decisions, $detail): void {
+            foreach ($decisions as $one) {
+                self::noter($one['fiche'], 'non_controle', $detail . ' : ' . $one['message']);
+            }
+            self::prevenir('non_controle', array_map(static fn(array $one): int => (int) $one['fiche']['id'], $decisions), ['precision' => $detail]);
+        });
+    }
+
+    /** Départ libre au niveau 3 : la trace reste, comptée une fois par PC. */
     public static function noterAuraitBloque(array $ids, string $detail): void
     {
         self::executer(static function () use ($ids, $detail): void {
@@ -1541,12 +1659,16 @@ class PluginControledepartMoteur
 
     // ---- Tickets ---------------------------------------------------------------------------------------------------
 
-    /** Ticket rouvert : ses PC pas encore partis sont à recontrôler. */
+    /** Ticket rouvert : ses PC pas encore partis sont à recontrôler. Pour les autres, c'est noté : ils reviennent peut-être. */
     public static function ticketRouvert(int $tickets_id): void
     {
         self::surTicket($tickets_id, static function (array $f): void {
-            self::reprendre($f, __('Ticket rouvert', 'controledepart'));
-        });
+            if ($f['statut'] === 'parti') {
+                self::noter($f, 'rouvert', __('Après le départ. Si le PC revient : nouveau contrôle, sur une nouvelle fiche.', 'controledepart'));
+            } else {
+                self::reprendre($f, __('Ticket rouvert', 'controledepart'));
+            }
+        }, ['parti']);
     }
 
     /** Ticket changé d'entité : ses fiches actives suivent. */
@@ -1577,11 +1699,12 @@ class PluginControledepartMoteur
         });
     }
 
-    private static function surTicket(int $tickets_id, callable $action): void
+    /** @param string[] $aussi autres états concernés */
+    private static function surTicket(int $tickets_id, callable $action, array $aussi = []): void
     {
         global $DB;
 
-        $where = ['tickets_id' => $tickets_id, 'statut' => PluginControledepartPassage::ACTIFS];
+        $where = ['tickets_id' => $tickets_id, 'statut' => array_merge(PluginControledepartPassage::ACTIFS, $aussi)];
         if ($tickets_id <= 0 || countElementsInTable(self::table('passages'), $where) === 0) {
             return;
         }
@@ -1611,13 +1734,16 @@ class PluginControledepartMoteur
     }
 
     /**
-     * Changement de ticket que le plugin n'a pas pu suivre (autre enregistrement trop long, panne) : la tâche
+     * Départ, ou changement de ticket, que le plugin n'a pas pu suivre (autre enregistrement trop long, panne) : la tâche
      * automatique le reprend. Sans cela, un PC resterait validé après la réouverture de son ticket.
      */
-    public static function aReprendre(string $action, int $tickets_id, int $cible = 0): void
+    public static function aReprendre(string $action, int $tickets_id, int $cible = 0, array $donnees = []): void
     {
         global $DB;
-        $DB->insert(self::table('reprises'), ['action' => $action, 'tickets_id' => $tickets_id, 'cible' => $cible, 'date_creation' => self::now()]);
+        $DB->insert(self::table('reprises'), [
+            'action' => $action, 'tickets_id' => $tickets_id, 'cible' => $cible, 'date_creation' => self::now(),
+            'donnees' => $donnees === [] ? null : json_encode($donnees, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+        ]);
     }
 
     public static function reprendreTickets(): int
@@ -1627,7 +1753,11 @@ class PluginControledepartMoteur
         $done = 0;
         foreach (iterator_to_array($DB->request(['FROM' => self::table('reprises'), 'ORDER' => 'id', 'LIMIT' => 200]), false) as $row) {
             try {
-                PluginControledepartTicket::suivre((string) $row['action'], (int) $row['tickets_id'], (int) $row['cible']);
+                if ($row['action'] === 'depart') {
+                    self::departSigne(json_decode((string) $row['donnees'], true, 32, JSON_THROW_ON_ERROR));
+                } else {
+                    PluginControledepartTicket::suivre((string) $row['action'], (int) $row['tickets_id'], (int) $row['cible']);
+                }
             } catch (Throwable $e) {
                 PluginControledepartJournal::panne($e);
                 continue;

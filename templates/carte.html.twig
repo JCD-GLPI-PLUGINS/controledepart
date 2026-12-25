@@ -1,0 +1,17 @@
+{#
+ # Carte « Contrôle départ » posée dans une fenêtre de RP ou de Gestion, avant le bouton d'envoi.
+ # Mêmes cartes que ces fenêtres (form-card), avec les couleurs du thème : leur fond est blanc même en thème sombre.
+ # Données : PluginControledepartCarte::donnees().
+ #}
+<div class="form-card text-body {{ cachee|default(false) ? 'd-none' }}" style="background: var(--tblr-bg-surface, #fff)" data-cd data-cd-carte="{{ contexte }}" data-cd-url="{{ web }}/front/carte.php" data-cd-ticket="{{ tickets_id }}"
+     data-cd-bons="{{ bons|json_encode }}" data-cd-atelier="{{ atelier ? 1 : 0 }}" data-cd-signature="{{ signature ? 1 : 0 }}" data-cd-ferme="{{ ferme ? 1 : 0 }}">
+   <div class="form-label text-body"><i class="ti ti-shield-check me-1" aria-hidden="true"></i>{{ __('Contrôle départ', 'controledepart') }}</div>
+   <div class="form-content">
+      <div data-cd-pcs>{% for pc in pcs %}{{ include('@controledepart/carte_pc.html.twig', {'pc': pc}) }}{% endfor %}</div>
+      <div data-cd-suite>{{ include('@controledepart/carte_suite.html.twig') }}</div>
+      <div class="d-none mt-2" role="alert" tabindex="-1" data-cd-erreur><i class="ti ti-alert-circle text-danger me-1" aria-hidden="true"></i><span></span></div>
+      <div class="d-none mt-2" aria-hidden="true" data-cd-verifie><span class="spinner-border spinner-border-sm me-2"></span>{{ __('Vérification en cours…', 'controledepart') }}</div>
+      <div class="visually-hidden" role="status" aria-live="polite" data-cd-dit></div>
+   </div>
+</div>
+<script src="{{ web }}/js/controledepart.js?v={{ rev }}"></script>

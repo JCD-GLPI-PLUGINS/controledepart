@@ -297,6 +297,7 @@ class PluginControledepartSchema
                 `numero` {$text(255)},
                 `surveys_id` $fk,
                 `comparaison` {$text(16)},
+                `auto` $bool,
                 `date_creation` $date,
                 PRIMARY KEY (`id`),
                 UNIQUE KEY `fiche_numero` (`fiches_id`, `numero`),
@@ -311,11 +312,12 @@ class PluginControledepartSchema
                 PRIMARY KEY (`id`),
                 UNIQUE KEY `tickets_id` (`tickets_id`)",
 
-            // Changements de ticket que le plugin n'a pas pu suivre : repris par la tâche automatique.
+            // Départs et changements de ticket que le plugin n'a pas pu suivre : repris par la tâche automatique.
             'reprises' => "$id,
                 `action` {$text(12)},
                 `tickets_id` $fk,
                 `cible` $fk,
+                `donnees` LONGTEXT NULL,
                 `date_creation` $date,
                 PRIMARY KEY (`id`)",
 

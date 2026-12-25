@@ -97,7 +97,8 @@ class PluginControledepartEcran
             'petite'    => PluginControledepartListe::points('responsable', (string) $f['type_appareil']),
             'actions'   => [
                 'refaire'            => $data['peut_saisir'] && $f['active'],
-                'forcer'             => $boss && $f['active'] && (!$f['decision']['autorise'] || $f['decision']['avertissement']),
+                'forcer'             => $boss && $f['active'] && (!$f['decision']['autorise'] || $f['decision']['avertissement']
+                    || ($f['decision']['motif'] === 'valide' && PluginControledepartBon::different((int) $f['id']))),
                 'clore'              => $boss && $f['active'],
                 'annuler_validation' => $boss && in_array($f['statut'], ['valide', 'force'], true),
                 'depart'             => $data['peut_saisir'] && $f['active'] && $f['decision']['autorise'],
@@ -249,8 +250,9 @@ class PluginControledepartEcran
             }
             if (!$convert && $v['origine'] === 'sav' && $v['tickets_id'] > 0 && (int) $f['tickets_id'] !== $v['tickets_id'] && (int) $f['tickets_id'] > 0) {
                 // Ancien ticket encore ouvert : refusé. Résolu : c'est un nouveau passage, donc une nouvelle fiche.
-                if (PluginControledepartTicket::estOuvert((int) $f['tickets_id'])) {
-                    throw new PluginControledepartRefus(sprintf(__('Le PC %1$s est déjà suivi sur le ticket %2$d, encore ouvert. Vérifier le numéro, ou demander à un responsable de fermer l\'autre fiche.', 'controledepart'), $f['code'], $f['tickets_id']));
+                $elsewhere = PluginControledepartTicket::dejaAilleurs($f, $v['tickets_id']);
+                if ($elsewhere !== '') {
+                    throw new PluginControledepartRefus($elsewhere);
                 }
                 $f = null;
             }

@@ -10,6 +10,15 @@ function plugin_controledepart_install(): bool
     return true;
 }
 
+/**
+ * Désactivation : GLPI garde les classes déclarées par le plugin jusqu'à la fin de la page, mais ne les charge plus. RP crée
+ * à ce moment les livraisons qui attendaient : sans ces classes, il s'arrêterait en route.
+ */
+function plugin_controledepart_deactivate(): void
+{
+    array_map(class_exists(...), [PluginControledepartPassage::class, PluginControledepartLot::class, PluginControledepartProfile::class, PluginControledepartTicket::class]);
+}
+
 /** Désinstallation : tables, réglages, droits, modèles de mail et tâche automatique du plugin. */
 function plugin_controledepart_uninstall(): bool
 {

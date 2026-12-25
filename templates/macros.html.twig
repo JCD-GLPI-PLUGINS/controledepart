@@ -4,7 +4,7 @@
  #}
 
 {# Points à vérifier. `prefixe` : nom des champs (« reponses » ou « petites[12] »). Aucun point n'est coché d'avance. #}
-{% macro points(points, prefixe, saisie, id) %}
+{% macro points(points, prefixe, saisie, id, requis = true) %}
    {% for point in points %}
       {% set nom = prefixe ~ '[' ~ point.code ~ ']' %}
       {% set champ = id ~ '_' ~ point.code %}
@@ -21,8 +21,8 @@
                   'defaut': ['ti-x', __('Défaut', 'controledepart'), 'btn-outline-danger'],
                   'non_applicable': ['ti-minus', __('Non applicable', 'controledepart'), 'btn-outline-secondary'],
                } %}
-                  <input type="radio" class="btn-check" name="{{ nom }}[reponse]" id="{{ champ }}_{{ valeur }}" value="{{ valeur }}" required autocomplete="off" {{ choix == valeur ? 'checked' }}>
-                  <label class="btn btn-sm {{ bouton[2] }}" for="{{ champ }}_{{ valeur }}"><i class="ti {{ bouton[0] }} me-1" aria-hidden="true"></i>{{ bouton[1] }}</label>
+                  <input type="radio" class="btn-check" name="{{ nom }}[reponse]" id="{{ champ }}_{{ valeur }}" value="{{ valeur }}" {{ requis ? 'required' }} autocomplete="off" {{ choix == valeur ? 'checked' }}>
+                  <label class="btn btn-sm py-2 py-md-1 {{ bouton[2] }}" for="{{ champ }}_{{ valeur }}"><i class="ti {{ bouton[0] }} me-1" aria-hidden="true"></i>{{ bouton[1] }}</label>
                {% endfor %}
             </div>
          </div>

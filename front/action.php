@@ -165,6 +165,9 @@ try {
             $correct();
             $f   = $fiche($int('fiches_id'));
             $ids = !empty($_POST['tout_le_lot']) && (int) $f['plugin_controledepart_lots_id'] > 0 ? $du_lot((int) $f['plugin_controledepart_lots_id']) : [(int) $f['id']];
+            if (mb_strlen($text('numero')) > PluginControledepartBon::MAX) {
+                throw new PluginControledepartRefus(sprintf(__('Indiquer le numéro du bon de livraison (%d caractères au plus).', 'controledepart'), PluginControledepartBon::MAX));
+            }
             PluginControledepartBon::rattacher($ids, $text('numero'));
             $message = __('Bon de livraison rattaché.', 'controledepart');
             break;
