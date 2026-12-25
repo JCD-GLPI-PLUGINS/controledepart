@@ -29,6 +29,9 @@ aucune dépendance ajoutée.
 | `inc/relance.class.php` | Tâche automatique `relance` : tickets à reprendre, demandes oubliées, puis rappel groupé |
 | `inc/bon.class.php` | Bons de livraison rattachés, comparaison du numéro de série et du texte d'un bon |
 | `inc/liaison.class.php`, `inc/correspondance.class.php` | Clés des outils reliés, techniciens de Socle |
+| `public/api/*.php`, `inc/api.class.php` | Les six appels des outils reliés, sans session. Clé, limites, envoi reçu une seule fois, erreurs |
+| `inc/message.class.php`, `inc/apierreur.class.php` | Chaque champ reçu, vérifié avant toute écriture ; un refus, avec son code et son champ |
+| `inc/etat.class.php` | « Ce code peut-il partir ? » pour un poste de scan. Lecture seule |
 | `inc/ecran.class.php` | Prépare les données des pages. N'écrit jamais |
 | `inc/occupe.class.php` | `PluginControledepartOccupe` : le verrou n'a pas été obtenu en 10 secondes |
 | `front/action.php` | Toutes les actions, en POST, une par bouton |
@@ -51,12 +54,15 @@ table, et sa règle de singulier transforme « fiches » en « fich ».
 - `locales/en_GB.mo` est vide, et doit rester : sans aucun fichier de langue, GLPI cherche la traduction à chaque texte et les listes
   deviennent très lentes.
 - Une adresse (GET) ne change jamais rien.
+- Les appels sans session se déclarent dans `plugin_controledepart_boot()`. Dans `plugin_init_…`, c'est trop tard : GLPI a déjà
+  ouvert une session.
 
 ## Les états
 
 ```mermaid
 stateDiagram-v2
     [*] --> en_preparation
+    [*] --> parti : code inconnu scanné au départ, niveau 3 ou 4
     en_preparation --> controle : liste finie, niveau 2
     en_preparation --> a_verifier : liste finie, niveau 3 ou 4
     a_verifier --> valide : un responsable
@@ -67,6 +73,11 @@ stateDiagram-v2
     en_preparation --> force
     valide --> a_verifier : validation annulée
     valide --> en_preparation : ticket rouvert, numéro corrigé
+    controle --> en_preparation : PC réinstallé, ou contrôle non conforme
+    a_verifier --> en_preparation : PC réinstallé, ou contrôle non conforme
+    refuse --> en_preparation : PC réinstallé
+    valide --> en_preparation : PC réinstallé, ou contrôle non conforme
+    force --> en_preparation : PC réinstallé
     valide --> parti
     force --> parti
     controle --> parti
@@ -104,4 +115,4 @@ PluginControledepartPasserelle::enregistrerSortie($sujet, ['source' => 'gestion'
 | Bon signé seul | `'rapport' => false` : un PC du ticket qui est sur un autre bon ne l'arrête pas |
 | Moteur occupé | `enregistrerSortie` rend `plus_tard` à vrai : le départ est dans `reprises`, la tâche automatique le reprend |
 
-Voir aussi : [Données](donnees.md), [Tests](tests.md).
+Voir aussi : [Données](donnees.md), [Tests](tests.md), [Contrat d'échange](api.md) pour un outil hors de GLPI.

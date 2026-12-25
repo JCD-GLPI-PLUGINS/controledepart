@@ -1,7 +1,7 @@
 ---
 title: Dépannage
 parent: Guide administrateur
-nav_order: 5
+nav_order: 6
 ---
 
 # Dépannage
@@ -21,9 +21,27 @@ nav_order: 5
 | La carte n'apparaît pas dans RP ou Gestion | Leur version (**Réglages → Liaisons**), puis Ctrl+F5 dans le navigateur |
 | La signature reste fermée après la validation | Attendre 10 secondes, ou recharger. Un autre PC du même envoi attend peut-être : la carte le nomme |
 | « Contrôle départ est occupé » | Un autre enregistrement dure trop longtemps. Le départ est repris par la tâche automatique `relance`. Fréquent : regarder si elle tourne en mode CLI |
-| Un bon est « non vérifiable » | Aucun numéro de série lisible dans son PDF (image, polices spéciales). Il ne bloque pas pour cette raison |
+| Un bon est « non vérifiable » | Aucun numéro de série lisible dans son PDF (image, polices spéciales), ou PDF pas encore sur le serveur. Il ne bloque pas pour cette raison |
 | La tâche de livraison ne se crée pas | Un PC du ticket n'est pas validé. Elle se crée à la dernière validation |
-| « Client à compléter » | L'outil relié a envoyé un client inconnu de GLPI : un responsable le choisit sur la page du lot ou de la fiche |
+| « Client à compléter » | L'outil relié a envoyé un client inconnu de GLPI : un responsable le choisit, par **Compléter le client** sur la page du lot, ou **Corriger le client ou le modèle** sur la fiche |
+| Un PC attend, mais aucun responsable n'a reçu de demande | Son lot n'est pas complet, ou son bon de commande est arrivé sans quantité : sur la page du lot, **Lot terminé** ou **Vérifier les PC déjà prêts** |
+
+## Un outil relié n'envoie plus rien
+
+L'outil garde ses envois et réessaie : rien n'est perdu. **Réglages → Liaisons** montre la dernière visite de chaque clé, et
+`files/_log/controledepart.log` donne chaque refus, sauf `trop_appels` : l'heure, le nom de la clé, l'appel et la raison. Ni clé ni contenu n'y sont écrits.
+
+| Ce que dit l'outil | Quoi faire |
+|---|---|
+| `cle_absente` | Coller la clé dans l'outil. Si elle y est, le serveur web retire l'en-tête `Authorization` : l'outil essaie alors l'en-tête de secours |
+| `cle_invalide`, `liaison_desactivee` | Créer une autre clé et la coller dans l'outil |
+| `droit_manquant` | La clé est d'un autre type : une clé **Socle** ne sert pas au kiosque, et inversement |
+| `champ_invalide`, `numero_invalide`, `date_future` | Le message nomme le champ. `date_future` : régler l'heure du poste |
+| `evenement_deja_utilise` | L'outil a repris un identifiant pour un autre contenu : c'est un défaut de l'outil |
+| `trop_appels` | Plus de 120 appels en une minute avec la même clé, ou plus de 30 essais avec une mauvaise clé depuis la même adresse : vérifier d'abord la clé. L'outil attend tout seul |
+| `indisponible` | Un autre enregistrement était en cours. L'outil réessaie tout seul |
+| `erreur_interne` | Une panne : le détail est dans `files/_log/php-errors.log` |
+| Une page web, ou 404 | Le plugin est désactivé, sa mise à jour n'est pas faite, ou GLPI est en maintenance |
 
 ## Si le plugin tombe en panne
 

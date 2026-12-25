@@ -1,7 +1,7 @@
 ---
 title: Liaisons
 parent: Guide administrateur
-nav_order: 4
+nav_order: 5
 ---
 
 # Liaisons
@@ -16,7 +16,7 @@ bloqué en attendant**.
 | **RP** | Le contrôle se fait dans le rapport d'atelier ; le rapport d'intervention attend la validation |
 | **Gestion** | La signature d'un bon de livraison attend la validation et enregistre le départ |
 | **Socle** | Les contrôles des PC neufs arrivent tout seuls |
-| **Kiosque** | Un colis scanné au départ est arrêté si un PC n'est pas validé |
+| **Kiosque** | Au niveau 4, un colis scanné au départ est arrêté si un PC n'est pas validé |
 
 RP et Gestion se relient tout seuls dès que leur version est assez récente : **RP 3.3.12** et **Gestion 1.8.12**. Rien à régler.
 
@@ -41,9 +41,24 @@ Quand RP est actif, **Il part en livraison** attend que tous les PC du ticket so
 5. Dans Socle, choisir « Valider dans GLPI ».
 
 **Techniciens de Socle** : relier chaque identifiant à un compte GLPI. Quand l'identifiant est le même, le plugin le propose ;
-l'administrateur confirme.
+l'administrateur confirme. Un responsable relié et confirmé valide d'office ses propres PC, s'il s'est vraiment identifié dans Socle.
+
+**Client inconnu de GLPI** : le PC arrive « à compléter », rangé dans l'« Entité des PC sans client » des réglages. **Compléter le
+client** sur la page du lot, ou **Corriger le client ou le modèle** sur la fiche, montre le code et le nom envoyés par Socle et
+propose les clients qui y ressemblent. Rien n'est choisi tout seul.
+
+## Relier un poste de scan
+
+1. Dans GLPI, créer une clé **Kiosque**, une par poste, et la coller dans l'outil avec l'adresse affichée.
+2. Tester la liaison dans l'outil.
+
+Au départ, le poste demande si le PC peut partir, puis enregistre la sortie. Un départ est **toujours** enregistré, même forcé.
+Au niveau 4, si le PC n'était pas validé, les responsables sont prévenus. Au niveau 3, le départ est seulement compté (« auraient été
+bloqués »).
 
 ## Les clés
 
 Une clé par poste. Une clé perdue ne se retrouve pas : la **révoquer**, puis en créer une autre. Seule son empreinte est gardée
-dans GLPI.
+dans GLPI. Chaque clé ne donne que les droits de son type, et sa dernière utilisation est affichée.
+
+Pour écrire un outil : [Contrat d'échange](../developpeur/api.md).

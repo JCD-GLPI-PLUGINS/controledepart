@@ -16,5 +16,7 @@ Première version.
   livraison se crée quand tous les PC du ticket sont validés.
 - Avec **Gestion** 1.8.12 : un bon ne se signe que si son PC est validé, sur place, sur tablette ou à distance. Le départ
   s'enregistre tout seul. Hors ligne et transporteur : jamais bloqués, toujours tracés.
+- Outils reliés, avec une clé par outil : un serveur de déploiement envoie ses contrôles et ses réinstallations, un poste de scan
+  demande si un colis peut partir et enregistre le départ. Client inconnu : proposé, jamais choisi tout seul.
 - Mails : demande, refus, rappel groupé, départ forcé, départ non contrôlé.
 - Suivi, historique complet, feuilles à imprimer (numéro interne, « Bon à partir »).
