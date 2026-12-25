@@ -201,8 +201,14 @@ try {
         case 'completer_client':
             $correct();
             $lot($int('lots_id'));
+            $one = array_values(PluginControledepartMoteur::fichesDuLot($int('lots_id')))[0] ?? null;
             PluginControledepartMoteur::completerClient($int('lots_id'), $client($text('entities_id')));
             $message = __('Client enregistré.', 'controledepart');
+            // Avec leur vrai client, les PC sont dans un autre lot : la page suit.
+            $new = $one === null ? 0 : (int) PluginControledepartMoteur::fiche((int) $one['id'])['plugin_controledepart_lots_id'];
+            if ($new > 0 && $new !== $int('lots_id')) {
+                $suite = PluginControledepartLot::getFormURLWithID($new);
+            }
             break;
 
         case 'sans_materiel':
@@ -236,7 +242,7 @@ try {
 if ($suite !== '') {
     Html::redirect($suite);
 }
-// Le lot a pu disparaître (dernier PC sorti, client complété) : retour à la liste.
+// Le lot a pu disparaître (dernier PC sorti) : retour à la liste.
 $lots_id = $int('lots_id');
 if ($lots_id > 0 && countElementsInTable(PluginControledepartLot::getTable(), ['id' => $lots_id]) === 0) {
     Html::redirect(PluginControledepartLot::getSearchURL());

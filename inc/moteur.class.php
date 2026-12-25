@@ -16,6 +16,9 @@ class PluginControledepartMoteur
     /** Un seul passage à la fois : attente maximale, en secondes. */
     private const ATTENTE = 10;
 
+    /** Longueur des défauts rappelés dans l'historique d'un contrôle. */
+    private const RESUME = 2000;
+
     private static int $depth = 0;
 
     /** @var array<int,true> lots à regarder en fin d'action : la demande de validation peut-elle partir ? */
@@ -157,7 +160,7 @@ class PluginControledepartMoteur
         return $row;
     }
 
-    /** @return array<int,array<string,mixed>> fiches d'un lot, sauf celles fermées sans départ */
+    /** @return array<int,array<string,mixed>> fiches d'un lot, sauf celles fermées sans départ ; un PC revenu compte une fois */
     public static function fichesDuLot(int $lots_id): array
     {
         global $DB;
@@ -167,7 +170,7 @@ class PluginControledepartMoteur
                 $rows[(int) $row['id']] = $row;
             }
         }
-        return $rows;
+        return PluginControledepartDecision::actuelles($rows);
     }
 
     private static function ecrire(array &$f, array $values): void
@@ -221,13 +224,10 @@ class PluginControledepartMoteur
     /** Tous les contrôles attendus sont-ils faits et bons ? */
     private static function complet(array $f): bool
     {
-        if ($f['type_sortie'] === 'envoi_constructeur') {
-            return true;
-        }
-        if ($f['origine'] === 'sav') {
+        if ($f['origine'] === 'sav' && $f['type_sortie'] !== 'envoi_constructeur') {
             return (int) $f['liste_ok'] === 1 && ($f['socle_ok'] === null ? !$f['socle_attendu'] : (int) $f['socle_ok'] === 1);
         }
-        // Neuf : le dernier contrôle gagne.
+        // Neuf, ou envoi chez le constructeur : le dernier contrôle gagne.
         return (int) ($f['liste_ok'] ?? $f['socle_ok']) === 1;
     }
 
@@ -244,7 +244,8 @@ class PluginControledepartMoteur
     {
         $statut = !self::complet($f) ? 'en_preparation' : (self::aValider($f) ? 'a_verifier' : 'controle');
         if ($statut === 'a_verifier' && $auto) {
-            self::poserValidation($f, true);
+            // À l'heure du contrôle, qui peut arriver en retard : le PC est peut-être parti entre-temps.
+            self::poserValidation($f, true, self::dernierControle($f));
             return;
         }
         if ($statut === $f['statut']) {
@@ -403,16 +404,14 @@ class PluginControledepartMoteur
             $f = self::ficheActive($code);
         }
 
+        $before = null;
         if ($f !== null && $tickets_id > 0 && (int) $f['tickets_id'] > 0 && (int) $f['tickets_id'] !== $tickets_id) {
             $elsewhere = PluginControledepartTicket::dejaAilleurs($f, $tickets_id);
             if ($elsewhere !== '') {
                 throw new PluginControledepartRefus($elsewhere);
             }
-            // Le PC est revenu sans que son départ ait été enregistré : c'est un nouveau passage.
-            $reason = sprintf(__('Nouveau passage, ticket %d', 'controledepart'), $tickets_id);
-            self::changerStatut($f, 'clos', ['cloture_motif' => $reason]);
-            self::noter($f, 'cloture', $reason);
-            $f = null;
+            self::fermerPassage($f, $tickets_id);
+            [$before, $f] = [$f, null];
         }
         if ($f !== null) {
             if ($origine === 'sav' && $f['origine'] !== 'sav') {
@@ -424,7 +423,44 @@ class PluginControledepartMoteur
         if (PluginControledepartConfig::niveau($origine, $entity) < 2) {
             return null;
         }
-        return self::creer($c, $origine, $tickets_id, $entity, $code !== '' ? $code : PluginControledepartCode::nouveauNumero(), $raw);
+        $f = self::creer($c, $origine, $tickets_id, $entity, $code !== '' ? $code : PluginControledepartCode::nouveauNumero(), $raw);
+        if ($before !== null) {
+            self::reprendreEnvois($f, $before);
+        }
+        return $f;
+    }
+
+    /**
+     * PC revenu sur un nouveau ticket : l'outil l'a parfois contrôlé ou réinstallé avant la liste de ce ticket. Ces envois sont
+     * arrivés sur l'ancienne fiche, encore ouverte, mais ils parlent de ce passage.
+     */
+    private static function reprendreEnvois(array &$f, array $before): void
+    {
+        global $DB;
+
+        $end = self::finDuTicket((int) $before['tickets_id']) ?: self::dernierControle($before, ['glpi', 'rapport']);
+        if ((int) $before['socle_ts'] <= $end) {
+            return;
+        }
+        $DB->update(self::table('controles'), ['fiches_id' => $f['id']], ['fiches_id' => $before['id'], 'source' => 'socle', 'controle_ts' => ['>', $end]]);
+        self::ecrire($f, array_intersect_key($before, array_flip(['socle_ok', 'socle_controle', 'socle_ts', 'socle_attendu', 'type_appareil'])));
+        self::noter($f, $before['socle_attendu'] ? 'deploiement' : 'controle', __('Reçu avant l\'ouverture de cette fiche', 'controledepart'));
+    }
+
+    /** Heure de résolution d'un ticket ; 0 si elle n'est pas connue. */
+    private static function finDuTicket(int $tickets_id): int
+    {
+        global $DB;
+        $row = $tickets_id > 0 ? $DB->request(['SELECT' => ['solvedate', 'closedate'], 'FROM' => 'glpi_tickets', 'WHERE' => ['id' => $tickets_id]])->current() : null;
+        return (int) strtotime((string) ($row['solvedate'] ?? $row['closedate'] ?? ''));
+    }
+
+    /** Le PC est revenu sur un autre ticket sans que son départ ait été enregistré : c'est un nouveau passage. */
+    private static function fermerPassage(array $f, int $tickets_id): void
+    {
+        $reason = sprintf(__('Nouveau passage, ticket %d', 'controledepart'), $tickets_id);
+        self::changerStatut($f, 'clos', ['cloture_motif' => $reason]);
+        self::noter($f, 'cloture', $reason);
     }
 
     private static function creer(array $c, string $origine, int $tickets_id, ?int $entity, string $code, string $raw): array
@@ -520,7 +556,7 @@ class PluginControledepartMoteur
         if ($values !== []) {
             self::ecrire($f, $values);
         }
-        if (isset($values['entities_id'])) {
+        if (isset($values['entities_id']) && in_array($f['statut'], PluginControledepartPassage::ACTIFS, true)) {
             self::poserNiveau($f);
         }
         self::rangerDansLot($f);
@@ -595,7 +631,7 @@ class PluginControledepartMoteur
         $text   = $f['type_sortie'] === 'envoi_constructeur' ? __('Envoi chez le constructeur', 'controledepart')
             : ($ok === 1 ? __('Conforme', 'controledepart') : __('Non conforme', 'controledepart'));
         if ($faults !== []) {
-            $text .= ' : ' . implode(' ; ', array_map(static fn(array $a): string => $a['libelle'] . ($a['commentaire'] !== '' ? ' (' . $a['commentaire'] . ')' : ''), $faults));
+            $text .= ' : ' . self::resumer(array_map(static fn(array $a): string => $a['libelle'] . ($a['commentaire'] !== '' ? ' (' . $a['commentaire'] . ')' : ''), $faults));
         }
         $was = $f['statut'];
         self::ecrire($f, $values);
@@ -607,7 +643,27 @@ class PluginControledepartMoteur
             // Contrôle refait pendant l'attente : le PC sort de la demande en cours, puis revient comme complément.
             self::changerStatut($f, 'en_preparation', ['date_demande' => null, 'date_relance' => null]);
         }
+        if ((int) $f['plugin_controledepart_lots_id'] > 0) {
+            // Même si son état ne change pas : un PC en défaut qui part chez le constructeur complète son lot.
+            self::$lots[(int) $f['plugin_controledepart_lots_id']] = true;
+        }
         self::evaluer($f, $auto);
+    }
+
+    /** Premiers défauts d'un contrôle, pour l'historique. Tous sont gardés avec les réponses. */
+    private static function resumer(array $faults): string
+    {
+        $kept = [];
+        $size = 0;
+        foreach ($faults as $text) {
+            $size += mb_strlen($text);
+            if ($kept !== [] && $size > self::RESUME) {
+                break;
+            }
+            $kept[] = $text;
+        }
+        $more = count($faults) - count($kept);
+        return implode(' ; ', $kept) . ($more > 0 ? ' ; ' . sprintf(_n('… et %d autre', '… et %d autres', $more, 'controledepart'), $more) : '');
     }
 
     private static function enregistrerReponses(int $controles_id, array $answers): void
@@ -659,7 +715,8 @@ class PluginControledepartMoteur
         }
 
         $target = $DB->request(['FROM' => self::table('lots'), 'WHERE' => ['cle' => $key]])->current();
-        if ($target === null) {
+        $new    = $target === null;
+        if ($new) {
             $now = self::now();
             $DB->insert(self::table('lots'), [
                 'name'          => $f['origine'] === 'sav' ? sprintf(__('Ticket %d', 'controledepart'), $f['tickets_id']) : $f['commande'],
@@ -674,13 +731,67 @@ class PluginControledepartMoteur
             ]);
             $target = self::lot($DB->insertId());
         }
-        // Client enfin connu : la quantité et la fermeture suivent les PC dans leur vrai lot, sans ceux déjà partis.
-        if ($lot !== null && str_starts_with((string) $lot['cle'], 'C|?|') && $target['quantite'] === null && !$target['termine']) {
-            $gone = countElementsInTable(self::table('passages'), ['plugin_controledepart_lots_id' => $lot['id'], 'statut' => 'parti']);
-            $DB->update(self::table('lots'), ['quantite' => $lot['quantite'] === null ? null : max(0, (int) $lot['quantite'] - $gone), 'termine' => $lot['termine'],
-                                              'dossier_ts' => $lot['dossier_ts'], 'dossier_recu' => $lot['dossier_recu']], ['id' => $target['id']]);
+        if ($lot === null || $f['origine'] === 'sav') {
+            self::changerDeLot($f, (int) $target['id']);
+            return;
         }
+
+        $found = $f['client_connu'] && $lot['cle'] === 'C|?|' . $f['commande'];
+        $gone  = !$found ? [] : iterator_to_array($DB->request(['FROM' => self::table('passages'), 'WHERE' => ['plugin_controledepart_lots_id' => $lot['id'], 'statut' => 'parti', 'NOT' => ['id' => $f['id']]], 'ORDER' => 'id']), false);
+        $count = $found && self::reprendreCompte($lot, $target, $new);
         self::changerDeLot($f, (int) $target['id']);
+        // Client enfin connu : ceux du même bon déjà partis rejoignent le vrai lot, sinon il leur manquerait toujours un PC.
+        foreach ($gone as $other) {
+            self::ecrire($other, ['entities_id' => $f['entities_id'], 'client_connu' => 1]);
+            self::changerDeLot($other, (int) $target['id']);
+            self::noter($other, 'dossier', ucfirst(sprintf(__('client : %s', 'controledepart'), PluginControledepartConfig::client((int) $f['entities_id']))));
+        }
+        if ($count) {
+            self::poserCompte((int) $target['id'], $lot);
+        }
+    }
+
+    /**
+     * Client enfin connu : la quantité et « Lot terminé » valent pour tout le bon de commande, ils suivent ses PC dans le vrai
+     * lot, sauf si celui-ci a reçu les siens plus tard.
+     *
+     * @param bool $vide le vrai lot n'a encore aucun PC : il attend les mêmes
+     * @return bool vrai quand le compte est à poser, une fois les PC déplacés, par poserCompte()
+     */
+    private static function reprendreCompte(array $lot, array $target, bool $vide): bool
+    {
+        global $DB;
+
+        if ($lot['quantite'] === null && !$lot['termine']) {
+            return false;
+        }
+        $newer = $lot['dossier_ts'] !== null && (int) $lot['dossier_ts'] > (int) $target['dossier_ts'];
+        if (!$newer && ($target['quantite'] !== null || $target['termine'])) {
+            return false;
+        }
+        $values = $newer ? ['dossier_ts' => $lot['dossier_ts'], 'dossier_recu' => $lot['dossier_recu']] : [];
+        if ($vide) {
+            $values += ['quantite' => $lot['quantite'], 'termine' => $lot['termine']];
+        }
+        if ($values !== []) {
+            $DB->update(self::table('lots'), $values, ['id' => $target['id']]);
+        }
+        return !$vide;
+    }
+
+    private static function poserCompte(int $lots_id, array $lot): void
+    {
+        if ($lot['termine']) {
+            self::fermerLot($lots_id, count(self::encoreLa((int) $lot['id'])));
+        } else {
+            self::poserQuantite($lots_id, max(count(self::fichesDuLot($lots_id)), (int) $lot['quantite']));
+        }
+    }
+
+    /** @return array<int,array<string,mixed>> PC d'un lot pas encore partis */
+    private static function encoreLa(int $lots_id): array
+    {
+        return array_filter(self::fichesDuLot($lots_id), static fn(array $f): bool => $f['statut'] !== 'parti');
     }
 
     /** @param bool $de_moins le lot quitté attend un PC de moins. Toujours vrai pour un lot terminé : son compte est arrêté. */
@@ -692,6 +803,10 @@ class PluginControledepartMoteur
         if ($old === 0 && $tirage === 0) {
             // Demandé seul, donc à regarder d'office : dans un lot, c'est le tirage qui décide.
             $values['a_regarder'] = 0;
+        }
+        if ($f['statut'] === 'a_verifier' && $f['origine'] === 'neuf') {
+            // Sa demande repartira avec celle du lot : d'ici là, rien à rappeler.
+            $values += ['date_demande' => null, 'date_relance' => null];
         }
         self::ecrire($f, $values);
         if ($f['statut'] === 'a_verifier' && $tirage > 0) {
@@ -705,7 +820,7 @@ class PluginControledepartMoteur
         if ($old > 0) {
             self::$lots[$old] = true;
             if ($de_moins || self::lot($old)['termine']) {
-                self::unDeMoins($old);
+                self::unDeMoins($old, (string) $f['code']);
             }
             self::retirerLotVide($old);
         }
@@ -719,13 +834,17 @@ class PluginControledepartMoteur
         }
     }
 
-    /** À appeler une fois le PC sorti. Un complément retiré ne fait pas baisser le compte sous le nombre de PC présents. */
-    private static function unDeMoins(int $lots_id): void
+    /**
+     * À appeler une fois le PC sorti. Un complément retiré ne fait pas baisser le compte sous le nombre de PC présents, et un PC
+     * revenu a déjà compté dans ce lot : son premier départ y reste.
+     */
+    private static function unDeMoins(int $lots_id, string $code): void
     {
         global $DB;
         $lot = self::lot($lots_id);
-        if ($lot['quantite'] !== null && $lot['genre'] !== 'sav') {
-            $DB->update(self::table('lots'), ['quantite' => max(count(self::fichesDuLot($lots_id)), (int) $lot['quantite'] - 1), 'date_mod' => self::now()], ['id' => $lots_id]);
+        $rows = self::fichesDuLot($lots_id);
+        if ($lot['quantite'] !== null && $lot['genre'] !== 'sav' && !in_array($code, array_column($rows, 'code'), true)) {
+            $DB->update(self::table('lots'), ['quantite' => max(count($rows), (int) $lot['quantite'] - 1), 'date_mod' => self::now()], ['id' => $lots_id]);
         }
     }
 
@@ -750,14 +869,41 @@ class PluginControledepartMoteur
         self::$lots[$lots_id] = true;
     }
 
-    /** « Lot terminé » : le lot est fermé au nombre de PC présents. */
-    private static function fermerLot(int $lots_id): void
+    /**
+     * « Lot terminé » : le lot est fermé au nombre de PC présents.
+     *
+     * @param int $suivent PC du même bon encore dans leur ancien lot : l'outil corrige un PC à la fois, une seule demande part
+     *                     pour tous. Ceux qui ne suivent pas ne sont plus attendus au rappel suivant : refermerLots().
+     */
+    private static function fermerLot(int $lots_id, int $suivent = 0): void
     {
         global $DB;
-        $present = count(self::fichesDuLot($lots_id));
-        $DB->update(self::table('lots'), ['quantite' => $present, 'termine' => 1, 'date_mod' => self::now()], ['id' => $lots_id]);
-        PluginControledepartHistorique::ajouter(['lots_id' => $lots_id], 'lot', sprintf(_n('Lot terminé : %d PC', 'Lot terminé : %d PC', $present, 'controledepart'), $present));
+        $lot   = self::lot($lots_id);
+        $count = count(self::fichesDuLot($lots_id)) + $suivent;
+        if (!$lot['termine'] || (int) $lot['quantite'] !== $count) {
+            $DB->update(self::table('lots'), ['quantite' => $count, 'termine' => 1, 'date_mod' => self::now()], ['id' => $lots_id]);
+            PluginControledepartHistorique::ajouter(['lots_id' => $lots_id], 'lot', sprintf(_n('Lot terminé : %d PC', 'Lot terminé : %d PC', $count, 'controledepart'), $count));
+        }
         self::$lots[$lots_id] = true;
+    }
+
+    /** Lots terminés qui attendent des PC jamais venus : refermés au nombre de PC présents, et la demande part. */
+    public static function refermerLots(string $avant): void
+    {
+        self::executer(static function () use ($avant): void {
+            global $DB;
+            foreach (iterator_to_array($DB->request([
+                'SELECT'     => ['l.id', 'l.quantite'],
+                'DISTINCT'   => true,
+                'FROM'       => self::table('lots') . ' AS l',
+                'INNER JOIN' => [self::table('passages') . ' AS f' => ['ON' => ['f' => 'plugin_controledepart_lots_id', 'l' => 'id']]],
+                'WHERE'      => ['l.termine' => 1, 'l.date_mod' => ['<', $avant], 'f.statut' => PluginControledepartPassage::ACTIFS],
+            ]), false) as $lot) {
+                if ((int) $lot['quantite'] > count(self::fichesDuLot((int) $lot['id']))) {
+                    self::fermerLot((int) $lot['id']);
+                }
+            }
+        });
     }
 
     // ---- Demande de validation et tirage ------------------------------------------------------------------------
@@ -790,9 +936,9 @@ class PluginControledepartMoteur
         }
         $rows = self::fichesDuLot($lots_id);
         if ($lot['genre'] === 'sav') {
-            $ready = array_filter($rows, static fn(array $f): bool => in_array($f['statut'], ['en_preparation', 'refuse'], true)) === [];
+            $ready = array_filter($rows, static fn(array $f): bool => in_array($f['statut'], ['en_preparation', 'refuse'], true) && !PluginControledepartDecision::chezConstructeur($f)) === [];
         } else {
-            $done  = count(array_filter($rows, static fn(array $f): bool => in_array($f['statut'], PluginControledepartPassage::CONTROLES, true)));
+            $done  = count(array_filter($rows, static fn(array $f): bool => in_array($f['statut'], PluginControledepartPassage::CONTROLES, true) || PluginControledepartDecision::chezConstructeur($f)));
             $ready = $lot['quantite'] !== null && $done >= (int) $lot['quantite'];
         }
         if ($ready) {
@@ -901,6 +1047,10 @@ class PluginControledepartMoteur
     {
         PluginControledepartResponsable::exiger();
         self::executer(static function () use ($lots_id): void {
+            if (self::lot($lots_id)['termine']) {
+                // « Ceux qui sont là » : un lot terminé n'attend plus les autres.
+                self::fermerLot($lots_id);
+            }
             if (!self::tirer(self::lot($lots_id), self::fichesDuLot($lots_id))) {
                 throw new PluginControledepartRefus(__('Aucun PC de ce lot ne peut être vérifié maintenant. Attendre la fin de leur contrôle.', 'controledepart'));
             }
@@ -1016,14 +1166,16 @@ class PluginControledepartMoteur
         });
     }
 
-    private static function poserValidation(array &$f, bool $auto): void
+    /** @param int $ts heure de la validation ; 0 : maintenant */
+    private static function poserValidation(array &$f, bool $auto, int $ts = 0): void
     {
-        [$users_id, $name] = PluginControledepartHistorique::acteur();
+        // Auto-validé : le contrôle peut venir d'un outil relié, sans personne connectée ici.
+        [$users_id, $name] = $auto ? [(int) $f['users_id_tech'], (string) $f['tech_nom']] : PluginControledepartHistorique::acteur();
         self::changerStatut($f, 'valide', [
             'auto_valide'     => (int) $auto,
             'users_id_valide' => $users_id,
             'valide_par'      => $name,
-            'date_valide'     => self::now(),
+            'date_valide'     => $ts > 0 ? date('Y-m-d H:i:s', $ts) : self::now(),
             'date_demande'    => $f['date_demande'] ?? self::now(),
             // La vérification est faite : un prochain passage repart de zéro.
             'a_regarder'      => 0,
@@ -1163,7 +1315,7 @@ class PluginControledepartMoteur
             self::exigerActive($f);
             self::changerStatut($f, 'clos', ['cloture_motif' => $motif]);
             if ((int) $f['plugin_controledepart_lots_id'] > 0) {
-                self::unDeMoins((int) $f['plugin_controledepart_lots_id']);
+                self::unDeMoins((int) $f['plugin_controledepart_lots_id'], (string) $f['code']);
             }
             self::noter($f, 'cloture', $motif);
         });
@@ -1327,11 +1479,12 @@ class PluginControledepartMoteur
             $rows[] = $row;
         }
         $target = $key === null ? null : $DB->request(['FROM' => self::table('lots'), 'WHERE' => ['cle' => $key]])->current();
+        $count  = false;
         if ($target === null) {
             // Le lot garde ses PC, sa quantité et son tirage : seul le client change.
             $DB->update(self::table('lots'), $client + ['cle' => $key, 'date_mod' => self::now()], ['id' => $lot['id']]);
-        } elseif ($target['quantite'] === null && !$target['termine']) {
-            $DB->update(self::table('lots'), ['quantite' => $lot['quantite'], 'termine' => $lot['termine'], 'date_mod' => self::now()], ['id' => $target['id']]);
+        } else {
+            $count = self::reprendreCompte($lot, $target, false);
         }
         foreach ($rows as $f) {
             self::ecrire($f, $client + ($nom !== '' ? ['client_nom' => mb_substr($nom, 0, 255)] : []));
@@ -1345,6 +1498,9 @@ class PluginControledepartMoteur
                     self::evaluer($f);
                 }
             }
+        }
+        if ($count) {
+            self::poserCompte((int) $target['id'], $lot);
         }
         self::$lots[(int) ($target['id'] ?? $lot['id'])] = true;
     }
@@ -1403,7 +1559,7 @@ class PluginControledepartMoteur
                               'socle_ok' => null, 'socle_controle' => null, 'socle_ts' => null, 'socle_attendu' => 0]);
             $DB->update(self::table('controles'), ['en_vigueur' => 0], ['fiches_id' => $f['id'], 'source' => 'socle']);
             $DB->update(self::table('bons'), ['comparaison' => ''], ['fiches_id' => $f['id']]);
-            self::noter($f, 'numero', sprintf(__('%1$s devient %2$s', 'controledepart'), $old, $code));
+            self::noter($f, 'numero', sprintf(__('%1$s devient %2$s', 'controledepart'), $old, $code), ['avant' => $old]);
             self::reprendre($f, __('Numéro de série modifié', 'controledepart'));
         });
     }
@@ -1423,7 +1579,8 @@ class PluginControledepartMoteur
      * n'était pas autorisé, les responsables sont prévenus.
      *
      * @param int[] $ids
-     * @param array $c         source, mode, operateur, colis, transporteur, poste, date, evenement_id, code, forcage
+     * @param array $c         source, mode, operateur, colis, transporteur, poste, date, evenement_id, code, forcage ;
+     *                         sorties_id (départ déjà gardé sans fiche), sans_mail (l'appelant prévient lui-même)
      * @param array $decisions fiche => décision, quand la fiche seule ne dit pas tout (bon d'un autre PC, code inconnu)
      * @return array{partis:int[],non_autorises:int[],deja:int[]}
      */
@@ -1455,7 +1612,11 @@ class PluginControledepartMoteur
                         'auto_valide'         => $f['auto_valide'],
                     ]);
                 }
-                $DB->insert(self::table('sorties'), self::ligneSortie($id, $c + ['code' => $f['code'], 'date' => $date], (bool) $decision['autorise']));
+                if (isset($c['sorties_id'])) {
+                    $DB->update(self::table('sorties'), ['fiches_id' => $id], ['id' => $c['sorties_id']]);
+                } else {
+                    $DB->insert(self::table('sorties'), self::ligneSortie($id, $c + ['code' => $f['code'], 'date' => $date], (bool) $decision['autorise']));
+                }
                 self::noter($f, 'depart', (string) ($c['detail'] ?? ''), ['avant' => $was]);
                 $result['partis'][] = $id;
                 if (!$decision['autorise']) {
@@ -1465,7 +1626,9 @@ class PluginControledepartMoteur
                     self::noter($f, 'aurait_bloque', $decision['message']);
                 }
             }
-            self::prevenir('non_controle', $result['non_autorises'], ['precision' => (string) ($c['detail'] ?? '')]);
+            if (empty($c['sans_mail'])) {
+                self::prevenir('non_controle', $result['non_autorises'], ['precision' => (string) ($c['detail'] ?? '')]);
+            }
             return $result;
         });
     }
@@ -1655,6 +1818,646 @@ class PluginControledepartMoteur
                 }
             }
         });
+    }
+
+    // ---- Outils reliés -------------------------------------------------------------------------------------------------
+
+    /**
+     * Contrôle reçu d'un outil relié. Les dates du message décident, jamais l'heure d'arrivée : un contrôle plus ancien que
+     * le dernier connu est gardé sans effet. Le client et la commande suivent, à part, l'envoi le plus récent.
+     *
+     * @param array $m message vérifié par PluginControledepartMessage::controle()
+     * @return array{applique:bool,origine:string,fiche:?array} fiche : null quand le client est au niveau 1
+     */
+    public static function recevoirControle(array $m): array
+    {
+        return self::executer(static function () use ($m): array {
+            global $DB;
+
+            $known = $DB->request([
+                'SELECT'     => ['c.fiches_id', 'c.controle_ts'],
+                'FROM'       => self::table('controles') . ' AS c',
+                'INNER JOIN' => [self::table('passages') . ' AS f' => ['ON' => ['f' => 'id', 'c' => 'fiches_id']]],
+                'WHERE'      => ['c.source' => 'socle', 'c.externe_id' => $m['controle_id'], 'f.code' => $m['code']],
+                'ORDER'      => 'c.id DESC',
+                'LIMIT'      => 1,
+            ])->current();
+            // Même contrôle, renvoyé sous un autre identifiant d'envoi : seul son dossier peut avoir changé.
+            if ($known !== null && ($m['nature'] === 'dossier' || (int) $known['controle_ts'] === $m['termine'])) {
+                return self::recevoirDossierSeul(self::fiche((int) $known['fiches_id']), $m);
+            }
+            $renamed = $known === null ? self::ficheRenommee($m['code'], $m['controle_id'], $m['nature'] === 'dossier' ? null : $m['termine']) : null;
+            if ($renamed !== null) {
+                return self::recevoirDossierSeul($renamed, $m);
+            }
+            if ($m['resultat'] === null) {
+                throw PluginControledepartApiErreur::champ('controle.resultat', __('ce contrôle n\'est pas connu ici : envoyer ses points et son résultat.', 'controledepart'));
+            }
+
+            $f   = self::ficheActive($m['code']);
+            $old = $f === null ? self::derniereFiche($m['code']) : self::ancienPassage($f, $m['termine']);
+            if ($old !== null && ($f !== null || $m['nature'] === 'correction' || $m['termine'] < self::finDuPassage($old))) {
+                $before = self::lotDe($old);
+                self::garderControle($old, $m, __('Reçu après la fin de ce passage, sans effet', 'controledepart'));
+                self::completerParti($old, $m);
+                // La quantité vaut pour tout le lot, dont les autres PC sont peut-être encore là.
+                self::recevoirQuantite($old, $m, $before);
+                return ['applique' => false, 'origine' => $old['origine'], 'fiche' => $old];
+            }
+            $left   = $f === null ? self::sortieSansFiche($m['code'], $m['termine']) : null;
+            $ticket = PluginControledepartTicket::atelierDuPc($m['code']);
+            if ($ticket !== null && $left !== null && strtotime((string) $left['date_sortie']) < $ticket['date']) {
+                // Contrôlé, puis parti, avant l'ouverture de ce ticket : c'était un PC neuf.
+                $ticket = null;
+            }
+            $entity = $ticket !== null ? (int) $ticket['entities_id'] : ($m['entite_connue'] ? $m['entite'] : null);
+            // Neuf : le dernier contrôle gagne, qu'il vienne d'ici ou de l'outil. SAV : la liste et ce contrôle s'ajoutent.
+            $applies = $f === null || $m['termine'] >= ($f['origine'] === 'neuf' ? self::dernierControle($f) : (int) $f['socle_ts']);
+            if ($f !== null && $ticket !== null && $applies && self::autrePassage($f, $ticket, $m['termine'])) {
+                self::fermerPassage($f, (int) $ticket['id']);
+                $f = null;
+            }
+            $new = $f === null;
+            if ($new) {
+                $origin = $ticket !== null ? 'sav' : 'neuf';
+                if (PluginControledepartConfig::niveau($origin, $entity) < 2) {
+                    return ['applique' => true, 'origine' => $origin, 'fiche' => null];
+                }
+                // Le client et le lot d'un SAV sont ceux de son ticket : pas de bon de commande.
+                $f = self::creer(['commande' => $ticket !== null ? '' : $m['commande'], 'marque' => $m['marque'], 'modele' => $m['modele'], 'numero_interne' => $m['numero_interne']],
+                    $origin, (int) ($ticket['id'] ?? 0), $entity, $m['code'], $m['brut']);
+            } elseif ($ticket !== null && $applies && $f['origine'] !== 'sav') {
+                self::devenirSav($f, (int) $ticket['id']);
+                self::majDossier($f, ['entities_id' => $entity], false);
+            }
+
+            $before = self::lotDe($f);
+            self::recevoirDossier($f, $m, !$applies);
+            if ($applies) {
+                $sav    = $f['origine'] === 'sav';
+                $values = ['socle_controle' => $m['controle_id'], 'socle_ts' => $m['termine'], 'type_appareil' => $m['type_appareil']];
+                // Le choix du technicien reste, sauf « envoi chez le constructeur » : l'outil dit que le PC en est revenu.
+                $back = $sav && $f['type_sortie'] === 'envoi_constructeur' && $m['type_sortie'] !== 'envoi_constructeur' && $m['termine'] > self::dernierControle($f, ['glpi', 'rapport']);
+                if (!$sav || $f['liste_ok'] === null || $back) {
+                    $values['type_sortie'] = $m['type_sortie'];
+                }
+                if ($back) {
+                    $values['liste_ok'] = null;
+                }
+                if (!$sav || $m['pc_ouvert'] === 1) {
+                    $values['pc_ouvert'] = $m['pc_ouvert'];
+                }
+                self::ecrire($f, $values);
+                $users_id = PluginControledepartCorrespondance::utilisateur($m['identifiant'], $m['technicien']);
+                $own      = !$sav || in_array((int) $f['users_id_tech'], [0, $users_id], true);
+                self::enregistrerControle($f, self::controleDuMessage($m, $users_id), $m['authentifie'] && $own && $users_id > 0 && PluginControledepartResponsable::est($users_id));
+            } else {
+                self::garderControle($f, $m, __('Plus ancien que le dernier contrôle, sans effet', 'controledepart'));
+            }
+            self::recevoirQuantite($f, $m, $before);
+            $left ??= $new ? self::sortieSansFiche($m['code'], $m['termine']) : null;
+            if ($left !== null) {
+                self::reprendreSortie($f, $left);
+            }
+            return ['applique' => $applies, 'origine' => $f['origine'], 'fiche' => $f];
+        });
+    }
+
+    /** @return array<string,mixed>|null lot d'une fiche, s'il y en a un */
+    private static function lotDe(array $f): ?array
+    {
+        return (int) $f['plugin_controledepart_lots_id'] > 0 ? self::lot((int) $f['plugin_controledepart_lots_id']) : null;
+    }
+
+    /** @return array<string,mixed>|null dernière fiche de ce numéro, active ou non */
+    private static function derniereFiche(string $code): ?array
+    {
+        global $DB;
+        return $DB->request(['FROM' => self::table('passages'), 'WHERE' => ['code' => $code], 'ORDER' => 'id DESC', 'LIMIT' => 1])->current();
+    }
+
+    /** Heure du dernier contrôle en vigueur d'une fiche, début de réinstallation compris. */
+    private static function dernierControle(array $f, array $sources = []): int
+    {
+        global $DB;
+        $last = (int) ($DB->request(['SELECT' => ['MAX' => 'controle_ts AS ts'], 'FROM' => self::table('controles'),
+            'WHERE' => ['fiches_id' => $f['id'], 'en_vigueur' => 1] + ($sources === [] ? [] : ['source' => $sources])])->current()['ts'] ?? 0);
+        return $sources === [] ? max($last, (int) $f['socle_ts']) : $last;
+    }
+
+    /**
+     * Passage déjà terminé auquel appartient un message daté de $ts : d'avant son départ, ou d'avant son dernier contrôle. Une
+     * fiche fermée sans départ l'a parfois été après coup : l'heure de sa fermeture ne dit rien.
+     *
+     * @param array $actuelle fiche en cours du même PC
+     */
+    private static function ancienPassage(array $actuelle, int $ts): ?array
+    {
+        global $DB;
+        foreach ($DB->request(['FROM' => self::table('passages'), 'WHERE' => ['code' => $actuelle['code'], 'NOT' => ['id' => $actuelle['id']]], 'ORDER' => 'id']) as $old) {
+            $last = (int) ($DB->request(['SELECT' => ['MAX' => 'controle_ts AS ts'], 'FROM' => self::table('controles'),
+                'WHERE' => ['fiches_id' => $old['id'], 'applique' => 1]])->current()['ts'] ?? 0);
+            if ($ts < max($last, $old['date_sortie'] === null ? 0 : (int) strtotime($old['date_sortie']))) {
+                return $old;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Le PC est-il revenu sur un autre ticket d'atelier ? Oui si ce ticket a été ouvert après le sien, déjà fini quand le message
+     * a été fait. Un message plus ancien que les contrôles de la fiche n'en dit rien.
+     */
+    private static function autrePassage(array $f, array $ticket, int $ts): bool
+    {
+        global $DB;
+
+        $own = (int) $f['tickets_id'];
+        if ($f['origine'] !== 'sav' || $own === 0 || $own === $ticket['id'] || PluginControledepartTicket::estOuvert($own)) {
+            return false;
+        }
+        $opened = $DB->request(['SELECT' => 'date', 'FROM' => 'glpi_tickets', 'WHERE' => ['id' => $own]])->current()['date'] ?? null;
+        return $ts >= max(self::dernierControle($f), self::finDuTicket($own)) && $ticket['date'] >= (int) strtotime((string) $opened);
+    }
+
+    /**
+     * Fiche dont le numéro a été corrigé ici, alors que l'outil garde l'ancien.
+     *
+     * @param int|null $ts heure du contrôle, s'il doit être le même
+     */
+    private static function ficheRenommee(string $code, string $controle_id, ?int $ts): ?array
+    {
+        global $DB;
+        foreach ($DB->request([
+            'SELECT'     => ['e.fiches_id', 'e.donnees'],
+            'FROM'       => self::table('evenements') . ' AS e',
+            'INNER JOIN' => [self::table('controles') . ' AS c' => ['ON' => ['c' => 'fiches_id', 'e' => 'fiches_id']]],
+            'WHERE'      => ['e.action' => 'numero', 'c.source' => 'socle', 'c.externe_id' => $controle_id] + ($ts === null ? [] : ['c.controle_ts' => $ts]),
+            'ORDER'      => 'e.id DESC',
+        ]) as $row) {
+            if ((json_decode((string) $row['donnees'], true)['avant'] ?? null) === $code) {
+                return self::fiche((int) $row['fiches_id']);
+            }
+        }
+        return null;
+    }
+
+    /** Seuls le client, le bon de commande, la quantité ou « Lot terminé » ont changé : la validation reste. */
+    private static function recevoirDossierSeul(array $f, array $m): array
+    {
+        $applies = in_array($f['statut'], PluginControledepartPassage::ACTIFS, true);
+        $before  = self::lotDe($f);
+        if (!$applies) {
+            self::noter($f, 'dossier', __('Reçu après la fin de ce passage, sans effet', 'controledepart'));
+            self::completerParti($f, $m);
+        } elseif (!self::recevoirDossier($f, $m, true)) {
+            self::noter($f, 'dossier', __('Plus ancien que le dernier dossier reçu, sans effet', 'controledepart'));
+            return ['applique' => false, 'origine' => $f['origine'], 'fiche' => $f];
+        }
+        // La quantité vaut pour tout le lot : elle compte même si ce PC est déjà parti.
+        self::recevoirQuantite($f, $m, $before);
+        return ['applique' => $applies, 'origine' => $f['origine'], 'fiche' => $f];
+    }
+
+    /**
+     * PC parti avant que son client soit connu : il rejoint son lot, auquel il manquerait toujours un PC. Son état, lui, ne
+     * change pas.
+     */
+    private static function completerParti(array &$f, array $m): void
+    {
+        if ($f['statut'] === 'parti' && $f['origine'] === 'neuf' && !$f['client_connu']) {
+            self::recevoirDossier($f, $m, false);
+        }
+    }
+
+    /**
+     * Départ gardé sans fiche, d'après ce contrôle : numéro encore inconnu aux niveaux 1 et 2, ou fiche déjà partie.
+     *
+     * @return array<string,mixed>|null
+     */
+    private static function sortieSansFiche(string $code, int $termine): ?array
+    {
+        global $DB;
+        foreach ($DB->request([
+            'FROM'  => self::table('sorties'),
+            'WHERE' => ['fiches_id' => 0, 'sans_pc' => 0, 'annulee' => 0, 'date_sortie' => ['>=', date('Y-m-d H:i:s', $termine)]],
+            'ORDER' => ['date_sortie', 'id'],
+        ]) as $row) {
+            if (PluginControledepartCode::nettoyer($row['code']) === $code) {
+                return $row;
+            }
+        }
+        return null;
+    }
+
+    /** Le contrôle fait avant un départ arrive après lui : sa fiche, tout juste créée, suit ce départ, sinon le PC semblerait encore là. */
+    private static function reprendreSortie(array &$f, array $row): void
+    {
+        // Le poste avait peut-être eu le droit de le laisser partir : c'est cette réponse qui compte.
+        $level = (int) $f['niveau_applique'];
+        $text  = __('Parti avant l\'arrivée de son contrôle', 'controledepart');
+        self::enregistrerSortie([(int) $f['id']], ['mode' => $row['mode'], 'date' => $row['date_sortie'], 'sorties_id' => (int) $row['id'], 'detail' => $text], [(int) $f['id'] => [
+            'autorise' => $row['autorisee'] || $level < 4, 'avertissement' => !$row['autorisee'] && $level === 3, 'motif' => 'inconnu', 'message' => $text, 'niveau' => $level,
+        ]]);
+        $f = self::fiche((int) $f['id']);
+    }
+
+    private static function controleDuMessage(array $m, int $users_id): array
+    {
+        return [
+            'source'     => 'socle',
+            'nature'     => $m['nature'] === 'correction' ? 'correction' : 'nouveau',
+            'externe_id' => $m['controle_id'],
+            'resultat'   => $m['resultat'],
+            'pc_ouvert'  => $m['pc_ouvert'],
+            'empreinte'  => '',
+            'users_id'   => $users_id,
+            'auteur'     => $users_id > 0 ? getUserName($users_id) : $m['technicien'],
+            'reponses'   => $m['points'],
+            'ts'         => $m['termine'],
+        ];
+    }
+
+    /** Contrôle sans effet, trop ancien ou reçu après le départ : gardé avec la fiche, pour l'historique. */
+    private static function garderControle(array $f, array $m, string $raison): void
+    {
+        global $DB;
+
+        $check = self::controleDuMessage($m, 0);
+        $DB->insert(self::table('controles'), [
+            'fiches_id' => $f['id'], 'source' => $check['source'], 'nature' => $check['nature'], 'externe_id' => $check['externe_id'], 'auteur' => $check['auteur'],
+            'resultat' => $check['resultat'], 'pc_ouvert' => $check['pc_ouvert'], 'type_sortie' => $m['type_sortie'], 'applique' => 0, 'en_vigueur' => 0,
+            'date_controle' => date('Y-m-d H:i:s', $check['ts']), 'controle_ts' => $check['ts'], 'date_creation' => self::now(),
+        ]);
+        $id = $DB->insertId();
+        self::enregistrerReponses($id, $check['reponses']);
+        self::noter($f, 'controle_ancien', $raison, ['controles_id' => $id, 'source' => 'socle']);
+    }
+
+    /**
+     * Le passage en cours a commencé à la création de la fiche, ou à un contrôle fait avant et reçu après. PC revenu sans départ
+     * noté : à la fin de son ancien ticket, car sa fiche a suivi jusque-là.
+     */
+    private static function debutDuPassage(array $f): int
+    {
+        global $DB;
+        $first = $DB->request(['SELECT' => ['MIN' => 'controle_ts AS ts'], 'FROM' => self::table('controles'), 'WHERE' => ['fiches_id' => $f['id']]])->current()['ts'] ?? null;
+        $start = min((int) strtotime($f['date_creation']), (int) ($first ?? PHP_INT_MAX));
+        $old   = $DB->request([
+            'FROM'  => self::table('passages'),
+            'WHERE' => ['code' => $f['code'], 'id' => ['<', $f['id']], 'statut' => 'clos', 'date_sortie' => null, 'tickets_id' => ['>', 0]],
+            'ORDER' => 'id DESC',
+            'LIMIT' => 1,
+        ])->current();
+        return $old === null ? $start : min($start, max(self::finDuTicket((int) $old['tickets_id']), self::dernierControle($old)));
+    }
+
+    /** Quand ce passage s'est-il terminé ? Départ, ou fermeture sans départ. */
+    private static function finDuPassage(array $f): int
+    {
+        global $DB;
+
+        $date = $f['date_sortie'] ?? $DB->request([
+            'SELECT' => 'date_creation', 'FROM' => self::table('evenements'), 'WHERE' => ['fiches_id' => $f['id'], 'action' => 'cloture'], 'ORDER' => 'id DESC', 'LIMIT' => 1,
+        ])->current()['date_creation'] ?? $f['date_mod'];
+        return (int) strtotime((string) $date);
+    }
+
+    /**
+     * Client et bon de commande : seul ce qui a changé depuis le dernier envoi est appliqué. Une valeur identique, même
+     * vide, ne remplace donc pas ce qui a été complété ici.
+     *
+     * @return bool faux quand un envoi plus récent est déjà arrivé
+     */
+    private static function recevoirDossier(array &$f, array $m, bool $evaluer): bool
+    {
+        if ($f['dossier_ts'] !== null && $m['emis'] < (int) $f['dossier_ts']) {
+            return false;
+        }
+        $old = json_decode((string) $f['dossier_recu'], true) ?: ['entite' => null, 'connue' => false, 'code' => null, 'nom' => null, 'commande' => ''];
+        $new = ['entite' => $m['entite'], 'connue' => $m['entite_connue'], 'code' => $m['client_code'], 'nom' => $m['client_nom'], 'commande' => $m['commande']];
+        $values = ['dossier_ts' => $m['emis'], 'dossier_recu' => json_encode($new, JSON_UNESCAPED_UNICODE)];
+        foreach (['code', 'nom'] as $key) {
+            if ($new[$key] !== $old[$key]) {
+                $values['client_' . $key] = (string) $new[$key];
+            }
+        }
+        self::ecrire($f, $values);
+
+        $c = ['marque' => $m['marque'], 'modele' => $m['modele']];
+        // Le client d'un SAV est celui de son ticket.
+        if ($f['origine'] !== 'sav' || (int) $f['tickets_id'] === 0) {
+            if ($new['entite'] !== $old['entite'] && ($new['connue'] || $old['connue'])) {
+                $c += $new['connue'] ? ['entities_id' => $new['entite']] : ['client_retire' => true];
+            }
+            if ($new['commande'] !== $old['commande']) {
+                $c['commande'] = $new['commande'];
+            }
+        }
+        self::majDossier($f, $c, $evaluer);
+        return true;
+    }
+
+    /**
+     * Quantité attendue et « Lot terminé » : pour tout le lot, selon l'envoi le plus récent, et seulement si elles ont changé.
+     *
+     * @param array|null $avant lot de ce PC avant cet envoi : l'outil corrige un PC à la fois, les autres vont suivre
+     */
+    private static function recevoirQuantite(array $f, array $m, ?array $avant): void
+    {
+        global $DB;
+
+        $lots_id = (int) $f['plugin_controledepart_lots_id'];
+        $lot     = $lots_id > 0 ? self::lot($lots_id) : null;
+        if ($lot === null || $lot['genre'] !== 'neuf' || $lot['commande'] !== $m['commande'] || ($lot['dossier_ts'] !== null && $m['emis'] < (int) $lot['dossier_ts'])) {
+            return;
+        }
+        $old = json_decode((string) $lot['dossier_recu'], true) ?: ['quantite' => null, 'termine' => false];
+        $new = ['quantite' => $m['quantite'], 'termine' => $m['lot_termine']];
+        $DB->update(self::table('lots'), ['dossier_ts' => $m['emis'], 'dossier_recu' => json_encode($new)], ['id' => $lots_id]);
+        $moved  = $avant !== null && (int) $avant['id'] !== $lots_id && $avant['genre'] === 'neuf';
+        $others = $moved ? count(self::encoreLa((int) $avant['id'])) : 0;
+        if ($moved && json_decode((string) $avant['dossier_recu'], true) === $new && count(self::fichesDuLot($lots_id)) === 1) {
+            // Premier PC d'un nouveau lot, même compte envoyé : ce qui a été ajusté ici (lot terminé, PC sorti du lot) vaut toujours.
+            // Les PC déjà partis, eux, restent dans l'ancien lot ; celui-ci, s'il est revenu, y a laissé son premier départ.
+            $gone = count(array_filter(self::fichesDuLot((int) $avant['id']), static fn(array $one): bool => $one['statut'] === 'parti' && $one['code'] !== $f['code']));
+            $new  = ['quantite' => $avant['quantite'] === null ? null : max(1, (int) $avant['quantite'] + self::sortisDuLot($avant) - $gone), 'termine' => (bool) $avant['termine']];
+        }
+        if ($new === $old && !($new['termine'] && $others > 0)) {
+            return;
+        }
+        if ($new['termine']) {
+            self::fermerLot($lots_id, $others);
+        } elseif ($new['quantite'] !== null) {
+            self::poserQuantite($lots_id, $new['quantite']);
+        } else {
+            $DB->update(self::table('lots'), ['quantite' => null, 'termine' => 0, 'date_mod' => self::now()], ['id' => $lots_id]);
+            PluginControledepartHistorique::ajouter(['lots_id' => $lots_id], 'lot', __('Quantité retirée', 'controledepart'));
+        }
+    }
+
+    /** PC sortis de ce lot à la main : si l'outil corrige leur client ou leur bon de commande, ils reviennent avec les autres. */
+    private static function sortisDuLot(array $lot): int
+    {
+        return countElementsInTable(self::table('passages'), [
+            'plugin_controledepart_lots_id' => 0, 'hors_lot' => 1, 'origine' => 'neuf', 'statut' => PluginControledepartPassage::ACTIFS,
+            'commande' => $lot['commande'], 'entities_id' => $lot['entities_id'], 'client_connu' => $lot['client_connu'],
+        ]);
+    }
+
+    /**
+     * Le PC est réinstallé : ses contrôles d'avant ne valent plus. SAV : la liste déjà faite reste, il manque le nouveau
+     * contrôle de l'outil.
+     *
+     * @return array{applique:bool,fiche:?array}
+     */
+    public static function recevoirDeploiement(string $code, int $date): array
+    {
+        return self::executer(static function () use ($code, $date): array {
+            global $DB;
+
+            $f   = self::ficheActive($code);
+            $old = $f === null ? self::derniereFiche($code) : self::ancienPassage($f, $date);
+            if ($f === null || $old !== null) {
+                // PC inconnu, parti ou fiche fermée : rien à remettre en préparation.
+                if ($old !== null) {
+                    self::noter($old, 'deploiement', __('Reçu après la fin de ce passage, sans effet', 'controledepart'));
+                }
+                return ['applique' => false, 'fiche' => $f ?? $old];
+            }
+            $sav  = $f['origine'] === 'sav';
+            $last = $sav ? max((int) $f['socle_ts'], self::debutDuPassage($f)) : self::dernierControle($f);
+            if ($date < $last) {
+                self::noter($f, 'deploiement', __('Plus ancien que le dernier contrôle, sans effet', 'controledepart'));
+                return ['applique' => false, 'fiche' => $f];
+            }
+            $ticket = $sav ? PluginControledepartTicket::atelierDuPc($code) : null;
+            if ($ticket !== null && self::autrePassage($f, $ticket, $date)) {
+                self::fermerPassage($f, $ticket['id']);
+                if (PluginControledepartConfig::niveau('sav', $ticket['entities_id']) < 2) {
+                    return ['applique' => true, 'fiche' => null];
+                }
+                $f = self::creer([], 'sav', $ticket['id'], $ticket['entities_id'], $code, $code);
+            }
+            $where = ['fiches_id' => $f['id'], 'en_vigueur' => 1] + ($sav ? ['source' => 'socle'] : []);
+            $DB->update(self::table('controles'), ['en_vigueur' => 0], $where);
+            $values = ['socle_ok' => null, 'socle_attendu' => 1, 'socle_ts' => $date] + ($sav ? [] : ['liste_ok' => null]);
+            self::noter($f, 'deploiement');
+            if ($f['statut'] === 'en_preparation') {
+                self::ecrire($f, $values);
+            } else {
+                self::annuler($f, __('PC réinstallé', 'controledepart'), $values);
+            }
+            return ['applique' => true, 'fiche' => $f];
+        });
+    }
+
+    /**
+     * Départ enregistré par un poste de scan. Il a déjà eu lieu : il est toujours gardé, même pour un code inconnu.
+     *
+     * @param array  $s     message vérifié par PluginControledepartMessage::sortie()
+     * @param string $event identifiant de l'envoi
+     * @return array{enregistres:int,deja_partis:int,alertes:int} nombres de PC
+     */
+    public static function recevoirSortie(array $s, string $event): array
+    {
+        return self::executer(static function () use ($s, $event): array {
+            $forced = $s['forcage'];
+            $detail = implode(', ', array_filter([
+                $s['poste'] !== '' ? sprintf(__('Poste %s', 'controledepart'), $s['poste']) : __('Poste de scan', 'controledepart'),
+                $s['operateur'],
+                $s['transporteur'],
+                $s['colis'] !== '' ? sprintf(__('colis %s', 'controledepart'), $s['colis']) : '',
+                $forced === null ? '' : sprintf(__('départ forcé par %1$s (%2$s)', 'controledepart'), $forced['par'], implode(' : ', array_filter([$forced['motif'], $forced['precision']]))),
+            ]));
+            $context = array_intersect_key($s, array_flip(['mode', 'colis', 'transporteur', 'operateur', 'poste', 'forcage']))
+                + ['source' => 'kiosque', 'evenement_id' => $event, 'date' => date('Y-m-d H:i:s', $s['date']), 'detail' => $detail, 'sans_mail' => true];
+            if ($s['codes'] === []) {
+                self::tracerSortie($context + ['code' => '', 'sans_pc' => 1]);
+            }
+            $codes = array_map(static fn(string $code): array => ['brut' => $code] + PluginControledepartEtat::chercher($code), $s['codes']);
+            $isBon = static fn(array $one): bool => $one['type'] === 'bl' || $one['bon'] !== null;
+            // Les bons en dernier : ils accompagnent souvent les PC scannés avec eux.
+            usort($codes, static fn(array $a, array $b): int => $isBon($a) <=> $isBon($b));
+            $bons = array_map(static fn(array $one): array => [$one['code'], $one['bon']], array_values(array_filter($codes, $isBon)));
+            $pcs  = array_merge([], ...array_column(array_filter($codes, static fn(array $one): bool => !$isBon($one) && !$one['ambigu']), 'fiches'));
+            $done = ['enregistres' => [], 'deja_partis' => [], 'alertes' => [], 'a_part' => []];
+            foreach ($codes as $one) {
+                $send = ['bons' => $bons, 'pcs' => $pcs, 'vus' => array_keys($done['enregistres'] + $done['deja_partis'])];
+                foreach (self::sortieDuCode($one, $s['date'], $context + ['code' => $one['brut']], $send) as $key => $ids) {
+                    $done[$key] += array_flip($ids);
+                    if (!$isBon($one) && $key === 'enregistres') {
+                        // Un PC jamais contrôlé vient d'avoir sa fiche : un bon du même envoi peut être le sien.
+                        $pcs = array_merge($pcs, $ids);
+                    }
+                }
+            }
+            // Deux codes du même envoi peuvent désigner le même PC.
+            $done['deja_partis'] = array_diff_key($done['deja_partis'], $done['enregistres']);
+            if (self::refusPasse($context)) {
+                // Le poste avait reçu un refus : même si chaque PC est validé, un responsable doit le voir.
+                $done['alertes'] += $done['enregistres'];
+            }
+            // Un seul mail pour tout l'envoi.
+            self::prevenir('non_controle', array_keys($done['alertes']), ['precision' => $detail]);
+            $done['alertes'] += $done['a_part'];
+            unset($done['a_part']);
+            return array_map(count(...), $done);
+        });
+    }
+
+    /** La personne a-t-elle passé outre un refus ? Oui, sauf si GLPI ne répondait pas. */
+    private static function refusPasse(array $context): bool
+    {
+        return $context['forcage'] !== null && $context['forcage']['cause'] !== 'glpi_indisponible';
+    }
+
+    /**
+     * @param array $seen réponse de PluginControledepartEtat::chercher(), avec le code « brut »
+     * @param array $send l'envoi : « bons », comme pour PluginControledepartEtat::auDepart() ; « pcs », fiches scannées autrement
+     *                    que par un bon ; « vus », fiches déjà comptées
+     * @return array{enregistres:int[],deja_partis:int[],alertes:int[],a_part:int[]} fiches ; a_part : alertes déjà envoyées
+     */
+    private static function sortieDuCode(array $seen, int $date, array $context, array $send): array
+    {
+        $none   = ['enregistres' => [], 'deja_partis' => [], 'alertes' => [], 'a_part' => []];
+        $code   = $seen['brut'];
+        $rows   = array_map(self::fiche(...), $seen['fiches']);
+        $active = array_values(array_filter($rows, static fn(array $f): bool => in_array($f['statut'], PluginControledepartPassage::ACTIFS, true)));
+
+        if ($seen['ambigu']) {
+            // Rien ne dit quel PC est parti : aucun n'est noté parti, un responsable s'en occupe.
+            self::tracerSortie($context + ['autorisee' => 0]);
+            $text  = sprintf(__('%1$s : code scanné « %2$s », qui désigne plusieurs clients ou dossiers. Noter le départ sur la bonne fiche.', 'controledepart'), $context['detail'], $code);
+            $ids   = [];
+            // Tous déjà partis, et la personne a passé outre le refus : un responsable doit aussi le voir.
+            $about = $active === [] && self::refusPasse($context) ? $rows : $active;
+            foreach (array_filter($about, static fn(array $f): bool => (int) $f['niveau_applique'] >= 3) as $f) {
+                self::noter($f, 'non_controle', $text);
+                $ids[] = (int) $f['id'];
+            }
+            self::prevenir('non_controle', $ids, ['precision' => $text]);
+            return ['a_part' => $ids] + $none;
+        }
+        if ($rows === []) {
+            return self::sortieInconnue($seen, $code, $context, $send) + $none;
+        }
+        if ($seen['par_ticket'] && array_intersect($seen['fiches'], $send['pcs']) !== []) {
+            // Rien de lisible sur ce bon, mais un PC de son ticket est scanné avec lui : les autres PC du ticket ne partent pas.
+            self::accompagner(array_filter($rows, static fn(array $f): bool => in_array((int) $f['id'], $send['pcs'], true)), $seen);
+            return $none;
+        }
+        if ($seen['bon'] !== null) {
+            self::garderBon($rows, $seen);
+        }
+
+        // Le PC est revenu, et a été contrôlé ou réinstallé depuis ce départ, arrivé en retard : sa nouvelle préparation continue.
+        $late = array_filter($active, static fn(array $f): bool => max((int) strtotime((string) $f['date_controle']), (int) $f['socle_ts']) > $date + PluginControledepartMessage::AVANCE);
+        foreach ($late as $f) {
+            self::tracerSortie($context);
+            self::noter($f, 'depart', sprintf(__('Départ du %s reçu en retard, avant le dernier contrôle : sans effet', 'controledepart'), Html::convDateTime($context['date'])));
+        }
+        // Un numéro de série désigne sa fiche, même fermée. Un bon ou une commande : les PC encore là.
+        $gone  = array_filter($rows, static fn(array $f): bool => $f['statut'] === 'parti' || ($f['statut'] === 'clos' && $f['date_sortie'] !== null));
+        $gone  = array_map('intval', array_column($gone, 'id'));
+        $leave = array_values(array_filter(count($rows) === 1 ? $rows : $active, static fn(array $f): bool => !in_array((int) $f['id'], $gone, true) && !in_array($f, $late, true)));
+        $alert = self::refusPasse($context) ? array_map('intval', array_column($late, 'id')) : [];
+        if ($leave === []) {
+            return ['deja_partis' => $gone, 'alertes' => $late === [] && array_intersect($seen['fiches'], $send['vus']) === [] ? self::sortieSansPc($rows, $context) : $alert] + $none;
+        }
+        $result = self::enregistrerSortie(array_column($leave, 'id'), $context, PluginControledepartEtat::auDepart($leave, $send['bons'], $date));
+        return ['enregistres' => $result['partis'], 'deja_partis' => $gone, 'alertes' => array_merge($alert, $result['non_autorises'])] + $none;
+    }
+
+    /**
+     * Code scanné au départ alors que tous ses PC sont déjà partis, ou que leurs fiches sont fermées : rien à compter, mais le
+     * passage reste écrit. Les responsables sont prévenus si la personne a passé outre un refus, ou si aucun départ n'explique ce scan.
+     *
+     * @return int[] fiches à signaler
+     */
+    private static function sortieSansPc(array $rows, array $context): array
+    {
+        self::tracerSortie($context + ['autorisee' => 0]);
+        $forced = self::refusPasse($context);
+        $ids    = [];
+        foreach ($rows as $f) {
+            $closed = $f['statut'] === 'clos' && $f['date_sortie'] === null;
+            $text   = $closed ? __('Code scanné au départ, alors que la fiche est fermée', 'controledepart') : __('Code scanné de nouveau au départ, PC déjà parti', 'controledepart');
+            $alert  = $forced || ($closed && !PluginControledepartDecision::pourFiche($f)['autorise']);
+            self::noter($f, $alert ? 'non_controle' : 'depart', $context['detail'] . ' : ' . $text);
+            if ($alert) {
+                $ids[] = (int) $f['id'];
+            }
+        }
+        return $ids;
+    }
+
+    /**
+     * Code qu'aucune fiche ne porte : un PC jamais contrôlé est parti. Au niveau 3 ou 4, sa fiche est créée pour le montrer.
+     *
+     * Un bon sans PC connu est d'abord celui des PC scannés avec lui, sauf s'ils sont à un autre client, ou s'il annonce un autre
+     * numéro alors qu'un autre bon de l'envoi leur va.
+     *
+     * @param array $send l'envoi, comme pour sortieDuCode()
+     */
+    private static function sortieInconnue(array $seen, string $code, array $context, array $send): array
+    {
+        $bon = $seen['bon'];
+        if ($bon !== null) {
+            $rows = array_filter(array_map(self::fiche(...), array_values(array_unique($send['pcs']))), static fn(array $f): bool
+                => (!$f['client_connu'] || self::memeClient((int) $f['entities_id'], (int) $bon['entities_id']))
+                && (PluginControledepartEtat::comparer([$f], (string) $seen['code'], $bon)['resultat'] !== 'different'
+                    || array_filter($send['bons'], static fn(array $b): bool => PluginControledepartEtat::comparer([$f], (string) $b[0], $b[1])['resultat'] !== 'different') === []));
+            if ($rows !== []) {
+                self::accompagner($rows, $seen);
+                return [];
+            }
+        }
+        $level = PluginControledepartEtat::niveauInconnu($bon === null ? null : (int) $bon['entities_id']);
+        if ($level < 3) {
+            self::tracerSortie($context);
+            return [];
+        }
+        $fake  = $bon !== null || PluginControledepartCode::estBidon($seen['code']) || mb_strlen($seen['code']) > PluginControledepartCode::MAX;
+        $f     = self::creer(['numero_interne' => $fake], 'neuf', 0, $bon === null ? null : (int) $bon['entities_id'], $fake ? PluginControledepartCode::nouveauNumero() : $seen['code'], $code);
+        if ($bon !== null) {
+            PluginControledepartBon::rattacher([(int) $f['id']], $bon['numero'], (int) $bon['surveys_id']);
+        }
+        $free   = $level === 3 || PluginControledepartConfig::enTransition();
+        $result = self::partiSansControle($f, $level, $free, __('Aucun contrôle connu pour ce PC.', 'controledepart'), $context);
+        return ['enregistres' => $result['partis'], 'alertes' => $result['non_autorises']];
+    }
+
+    /** Même entité, ou l'une est au-dessus de l'autre : un bon est parfois au client, et le PC à l'un de ses sites. */
+    private static function memeClient(int $a, int $b): bool
+    {
+        return $a === $b || in_array($a, getAncestorsOf('glpi_entities', $b), false) || in_array($b, getAncestorsOf('glpi_entities', $a), false);
+    }
+
+    /** Rattache un bon aux PC scannés avec lui, sauf s'il annonce un autre numéro. */
+    private static function accompagner(array $rows, array $seen): void
+    {
+        $results = self::garderBon($rows, $seen);
+        PluginControledepartBon::rattacher(array_keys($results, 'non_verifiable', true), (string) $seen['code'], (int) $seen['bon']['surveys_id']);
+    }
+
+    /**
+     * Garde ce que dit de chaque PC un bon scanné au départ.
+     *
+     * @return array<int,string> fiche => comparaison
+     */
+    private static function garderBon(array $rows, array $seen): array
+    {
+        $results = array_map(static fn(array $one): string => $one[0], PluginControledepartEtat::comparer($rows, (string) $seen['code'], $seen['bon'])['fiches']);
+        PluginControledepartBon::garder((string) $seen['code'], (int) $seen['bon']['surveys_id'], array_diff($results, ['non_verifiable']));
+        return $results;
+    }
+
+    /** Passage au poste de scan sans départ de PC : colis sans PC, code libre au niveau 1 ou 2, code ambigu, PC déjà parti. */
+    private static function tracerSortie(array $c): void
+    {
+        global $DB;
+        $DB->insert(self::table('sorties'), self::ligneSortie(0, $c, (bool) ($c['autorisee'] ?? true)) + ['sans_pc' => (int) ($c['sans_pc'] ?? 0)]);
     }
 
     // ---- Tickets ---------------------------------------------------------------------------------------------------

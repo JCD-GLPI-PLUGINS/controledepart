@@ -37,7 +37,7 @@ class PluginControledepartDecision
                 $text = sprintf(__('%1$s : fiche fermée (%2$s). Faire un nouveau contrôle.', 'controledepart'), $code, $f['cloture_motif']);
                 break;
             default:
-                if ($f['type_sortie'] === 'envoi_constructeur' && $f['statut'] === 'controle') {
+                if (self::chezConstructeur($f)) {
                     return $answer(true, false, 'non_concerne', sprintf(__('%s : envoi chez le constructeur, pas de validation.', 'controledepart'), $code));
                 }
                 if (!PluginControledepartConfig::typeConcerne((string) $f['type_appareil'])) {
@@ -61,6 +61,29 @@ class PluginControledepartDecision
         return $answer($level === 3, $level === 3, $why, $text);
     }
 
+    /** Contrôlé pour un envoi chez le constructeur : libre de partir, même avec un défaut. Réinstallé depuis : à contrôler. */
+    public static function chezConstructeur(array $f): bool
+    {
+        return $f['type_sortie'] === 'envoi_constructeur' && ($f['statut'] === 'controle' || ($f['statut'] === 'en_preparation' && (string) ($f['liste_ok'] ?? $f['socle_ok']) === '0'));
+    }
+
+    /**
+     * Un PC parti puis revenu a deux fiches dans son lot : seule la dernière compte.
+     *
+     * @param array<int,array<string,mixed>> $rows
+     * @return array<int,array<string,mixed>>
+     */
+    public static function actuelles(array $rows): array
+    {
+        $last = [];
+        foreach ($rows as $f) {
+            if ($f['statut'] !== 'clos') {
+                $last[(string) $f['code']] = max($last[(string) $f['code']] ?? 0, (int) $f['id']);
+            }
+        }
+        return array_filter($rows, static fn(array $f): bool => $f['statut'] !== 'parti' || (int) $f['id'] === $last[(string) $f['code']]);
+    }
+
     /**
      * Décision pour plusieurs PC : lot, ticket, bon de livraison. Ne compte que les PC restants.
      *
@@ -72,7 +95,7 @@ class PluginControledepartDecision
     {
         $gone = 0;
         $left = [];
-        foreach ($rows as $f) {
+        foreach (self::actuelles($rows) as $f) {
             if ($f['statut'] === 'parti') {
                 $gone++;
             } elseif ($f['statut'] !== 'clos') {
@@ -96,8 +119,10 @@ class PluginControledepartDecision
 
         if ($left === []) {
             $last = $rows === [] ? null : end($rows);
+            $base['niveau'] = max([1, ...array_map('intval', array_column($rows, 'niveau_applique'))]);
             return ($last !== null && $gone > 0
-                ? ['autorise' => false, 'avertissement' => false, 'motif' => 'deja_parti', 'message' => __('Tous les PC sont déjà partis.', 'controledepart')]
+                ? ['autorise' => false, 'avertissement' => false, 'motif' => 'deja_parti', 'message' => $total === 0 ? __('Tous les PC sont déjà partis.', 'controledepart')
+                    : sprintf(_n('Les PC contrôlés sont déjà partis. %d PC est encore attendu.', 'Les PC contrôlés sont déjà partis. %d PC sont encore attendus.', $total, 'controledepart'), $total)]
                 : ['autorise' => false, 'avertissement' => false, 'motif' => $last === null ? 'inconnu' : 'clos', 'message' => __('Aucun PC à faire partir.', 'controledepart')]) + $base;
         }
         if ($pending === [] && ($ok >= $total || $level <= 2)) {

@@ -25,6 +25,9 @@ class PluginControledepartPassage extends CommonDBTM implements DefaultSearchReq
 
     public const SORTIES = ['normal', 'rendu_en_etat', 'envoi_constructeur'];
 
+    /** Clients proposés au plus quand il faut en compléter un. */
+    private const PROPOSES = 3;
+
     private const COLONNES = [3, 82, 5, 9, 10, 27, 14, 12];
 
     public static function getTypeName($nb = 0)
@@ -220,6 +223,57 @@ class PluginControledepartPassage extends CommonDBTM implements DefaultSearchReq
         }
         $hint = trim(($row['client_code'] ?? '') . ' ' . ($row['client_nom'] ?? ''));
         return __('Client à compléter', 'controledepart') . ($hint !== '' ? " ($hint)" : '');
+    }
+
+    /**
+     * Clients de GLPI qui ressemblent au code et au nom reçus d'un outil relié, les plus proches d'abord. Ils sont proposés à
+     * la personne, jamais choisis à sa place ; seulement ceux qu'elle voit.
+     *
+     * @return array<int,string> entité => nom
+     */
+    public static function proposerClients(string $code, string $nom): array
+    {
+        global $DB;
+
+        // Une seule table de conversion pour toutes les entités : en créer une par nom coûte des secondes.
+        $latin = Transliterator::create('Any-Latin; Latin-ASCII; Lower()');
+        $plain = static fn($text): string => trim((string) preg_replace('/[^a-z0-9]+/', ' ', (string) $latin->transliterate((string) $text)));
+        $code  = $plain($code);
+        $nom   = $plain($nom);
+        if ($code === '' && $nom === '') {
+            return [];
+        }
+        $within = static fn(string $long, string $short): bool => strlen($short) >= 4 && str_contains(" $long ", " $short ");
+        // Le client s'affiche peut-être par sa description : l'outil envoie alors ce nom-là.
+        $fields = PluginControledepartConfig::get('libelle_client') === 'name' ? ['name'] : ['name', 'comment'];
+        $found  = [];
+        foreach ($DB->request(['SELECT' => ['id', 'name', 'comment', 'completename', 'registration_number', 'tag'], 'FROM' => 'glpi_entities', 'WHERE' => getEntitiesRestrictCriteria('glpi_entities', 'id')]) as $row) {
+            $best = [0, 0.0];
+            foreach ($fields as $field) {
+                $name  = $plain($field === 'comment' ? strip_tags((string) $row[$field]) : $row[$field]);
+                $score = match (true) {
+                    $code !== '' && in_array($code, [$plain($row['registration_number']), $plain($row['tag']), $name], true) => 4,
+                    $nom !== '' && $nom === $name                        => 3,
+                    $code !== '' && str_contains(" $name ", " $code ")   => 2,
+                    $within($name, $nom) || $within($nom, $name)         => 1,
+                    default                                              => 0,
+                };
+                // À égalité, le nom le plus proche en longueur : il a le plus de mots en commun.
+                $best = max($best, [$score, $score === 0 ? 0.0 : min(strlen($name), strlen($nom)) / max(1, strlen($name), strlen($nom))]);
+            }
+            if ($best[0] > 0) {
+                $found[(int) $row['id']] = [-$best[0], -$best[1], $row['completename']];
+            }
+        }
+        asort($found);
+        $found = array_slice($found, 0, self::PROPOSES, true);
+        $names = array_map(PluginControledepartConfig::client(...), array_combine(array_keys($found), array_keys($found)));
+        $twins = array_count_values($names);
+        foreach ($names as $id => $name) {
+            // Même nom chez deux clients : seul leur chemin les distingue.
+            $names[$id] = $twins[$name] > 1 ? (string) $found[$id][2] : $name;
+        }
+        return $names;
     }
 
     /**
@@ -421,7 +475,7 @@ class PluginControledepartPassage extends CommonDBTM implements DefaultSearchReq
     }
 
     /**
-     * Contrôles d'une fiche, avec leurs réponses, du plus récent au plus ancien.
+     * Contrôles d'une fiche, avec leurs réponses, du plus récent au plus ancien ; ceux reçus sans effet à la fin.
      *
      * @return array<int,array<string,mixed>>
      */
@@ -430,7 +484,7 @@ class PluginControledepartPassage extends CommonDBTM implements DefaultSearchReq
         global $DB;
 
         $checks = [];
-        foreach ($DB->request(['FROM' => PluginControledepartSchema::PREFIX . 'controles', 'WHERE' => ['fiches_id' => $id], 'ORDER' => 'id DESC']) as $row) {
+        foreach ($DB->request(['FROM' => PluginControledepartSchema::PREFIX . 'controles', 'WHERE' => ['fiches_id' => $id], 'ORDER' => ['applique DESC', 'id DESC']]) as $row) {
             $checks[(int) $row['id']] = $row + ['points' => []];
         }
         if ($checks !== []) {

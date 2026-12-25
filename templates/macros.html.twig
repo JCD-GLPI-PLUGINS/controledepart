@@ -32,6 +32,23 @@
    {% endfor %}
 {% endmacro %}
 
+{# Client à compléter : ce que l'outil relié a envoyé, et les clients qui y ressemblent. Un clic en choisit un, rien n'est choisi d'avance. #}
+{% macro recu(recu) %}
+   {% if recu %}
+      <div class="mt-2">
+         {{ __('Reçu :', 'controledepart') }} <strong>{{ recu.texte }}</strong>
+         {% if recu.clients is not empty %}
+            <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+               <span class="text-muted">{{ __('Proposé :', 'controledepart') }}</span>
+               {% for id, nom in recu.clients %}
+                  <button type="button" class="btn btn-sm btn-outline-secondary" data-cd-proposer="{{ id }}" data-cd-nom="{{ nom }}"><i class="ti ti-building me-1" aria-hidden="true"></i>{{ nom }}</button>
+               {% endfor %}
+            </div>
+         {% endif %}
+      </div>
+   {% endif %}
+{% endmacro %}
+
 {# Réponses déjà données. #}
 {% macro reponses(points) %}
    <ul class="list-unstyled mb-0">

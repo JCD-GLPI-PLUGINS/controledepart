@@ -27,14 +27,20 @@ class PluginControledepartCorrespondance
     {
         global $DB;
 
-        $identifiant = trim((string) $identifiant);
+        // Comparé sans les majuscules, mais avec les accents : « rene » et « René » sont deux personnes.
+        $identifiant = mb_strtolower(trim((string) $identifiant), 'UTF-8');
         if ($identifiant === '') {
             return 0;
         }
         $row = $DB->request(['FROM' => self::table(), 'WHERE' => ['identifiant' => $identifiant]])->current();
         if ($row === null) {
-            $user = $DB->request(['SELECT' => 'id', 'FROM' => 'glpi_users', 'WHERE' => ['name' => $identifiant, 'is_active' => 1, 'is_deleted' => 0]])->current();
-            $DB->insert(self::table(), ['identifiant' => $identifiant, 'nom' => $nom, 'users_id' => (int) ($user['id'] ?? 0), 'date_creation' => date('Y-m-d H:i:s')]);
+            $users_id = 0;
+            foreach ($DB->request(['SELECT' => ['id', 'name'], 'FROM' => 'glpi_users', 'WHERE' => ['name' => $identifiant, 'is_active' => 1, 'is_deleted' => 0]]) as $user) {
+                if (mb_strtolower($user['name'], 'UTF-8') === $identifiant) {
+                    $users_id = (int) $user['id'];
+                }
+            }
+            $DB->insert(self::table(), ['identifiant' => $identifiant, 'nom' => $nom, 'users_id' => $users_id, 'date_creation' => date('Y-m-d H:i:s')]);
             return 0;
         }
         if ($nom !== '' && $row['nom'] !== $nom) {

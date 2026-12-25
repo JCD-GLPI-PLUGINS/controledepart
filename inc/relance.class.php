@@ -7,6 +7,9 @@ if (!defined('GLPI_ROOT')) {
 /** Relance : un seul rappel groupé pour tout ce qui attend depuis trop longtemps, aux heures d'ouverture du client. */
 class PluginControledepartRelance extends CommonGLPI
 {
+    /** Minutes laissées à un outil relié pour corriger, un par un, les PC d'un lot terminé. */
+    private const LOT_FERME = 15;
+
     public static function getTypeName($nb = 0)
     {
         return __('Contrôle départ', 'controledepart');
@@ -33,6 +36,7 @@ class PluginControledepartRelance extends CommonGLPI
         $hours = max(1, (int) PluginControledepartConfig::get('relance_heures'));
         PluginControledepartMoteur::reprendreTickets();
         PluginControledepartMoteur::envoyerDemandesOubliees(date('Y-m-d H:i:s', time() - $hours * HOUR_TIMESTAMP));
+        PluginControledepartMoteur::refermerLots(date('Y-m-d H:i:s', time() - self::LOT_FERME * MINUTE_TIMESTAMP));
         $DB->delete(PluginControledepartSchema::PREFIX . 'appels', ['minute' => ['<', intdiv(time(), 60) - 60]]);
 
         if (!PluginControledepartConfig::get('relance_active')) {

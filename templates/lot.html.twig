@@ -64,9 +64,9 @@
                   </div>
                   {% if responsable and pc.petite is not empty %}
                      <div class="mt-2"><p class="text-muted mb-1">{{ __('PC préparé par la personne connectée : petite liste obligatoire.', 'controledepart') }}</p>{{ cd.points(pc.petite, 'petites[' ~ pc.id ~ ']', {}, 'petite' ~ pc.id) }}</div>
-                  {% elseif pc.points is not empty %}
-                     <details class="mt-1"><summary class="text-muted">{{ __('Liste du technicien', 'controledepart') }}</summary>{{ cd.reponses(pc.points) }}</details>
-                  {% endif %}
+                  {% else %}{% for liste in pc.listes %}
+                     <details class="mt-1"><summary class="text-muted">{{ liste.source == 'socle' ? __('Contrôle de Socle', 'controledepart') : __('Liste du technicien', 'controledepart') }}</summary>{{ cd.reponses(liste.points) }}</details>
+                  {% endfor %}{% endif %}
                </div>
             {% endfor %}
             {% if demande.autres is not empty %}
@@ -112,8 +112,10 @@
    {% if corriger and lot.genre != 'sav' %}
       {% embed '@controledepart/modale.html.twig' with {'cle': 'client', 'titre': lot.client_connu ? __('Corriger le client', 'controledepart') : __('Compléter le client', 'controledepart'), 'action': 'completer_client', 'champs': {'lots_id': lot.id}, 'bouton': _x('button', 'Save'), 'icone': 'ti-device-floppy'} %}
          {% block corps %}
+            {% import '@controledepart/macros.html.twig' as cd %}
             <p>{{ __('Pour tous les PC du lot. Les validations déjà données restent.', 'controledepart') }}</p>
             {% do call('Entity::dropdown', [{'name': 'entities_id', 'value': lot.client_connu ? lot.entities_id : -1, 'display_emptychoice': not lot.client_connu, 'emptylabel': __('Choisir le client', 'controledepart'), 'width': '100%'}]) %}
+            {{ cd.recu(recu) }}
          {% endblock %}
       {% endembed %}
    {% endif %}

@@ -19,6 +19,16 @@ define('PLUGIN_CONTROLEDEPART_DIR', __DIR__);
 // À augmenter à chaque changement d'un fichier de public/ : sinon le navigateur garde l'ancien.
 define('PLUGIN_CONTROLEDEPART_ASSETS_REV', '1');
 
+/**
+ * Appels des outils reliés : ni session ni cookie, chaque script vérifie lui-même sa clé de liaison. À déclarer ici :
+ * GLPI ouvre la session avant d'appeler plugin_init_controledepart().
+ */
+function plugin_controledepart_boot(): void
+{
+    Firewall::addPluginStrategyForLegacyScripts('controledepart', '#^/api/[a-z]+\.php$#', Firewall::STRATEGY_NO_CHECK);
+    SessionManager::registerPluginStatelessPath('controledepart', '#^/api/#');
+}
+
 function plugin_init_controledepart(): void
 {
     global $PLUGIN_HOOKS;
@@ -32,10 +42,6 @@ function plugin_init_controledepart(): void
     }
     // Fuseau de GLPI, relevé avant qu'un autre plugin n'en change le temps d'un PDF.
     defined('PLUGIN_CONTROLEDEPART_FUSEAU') || define('PLUGIN_CONTROLEDEPART_FUSEAU', date_default_timezone_get());
-
-    // Les appels des outils reliés n'ont pas de session : chaque script vérifie lui-même sa clé de liaison.
-    Firewall::addPluginStrategyForLegacyScripts($key, '#^/api/[a-z]+\.php$#', Firewall::STRATEGY_NO_CHECK);
-    SessionManager::registerPluginStatelessPath($key, '#^/api/#');
 
     // Déclarés hors session aussi : les notifications partent d'une tâche automatique ou d'un appel extérieur.
     Plugin::registerClass(PluginControledepartPassage::class, [

@@ -63,7 +63,7 @@
             <div class="card-header"><h3 class="card-title"><i class="ti ti-list-check me-2" aria-hidden="true"></i>{{ __('Dernier contrôle', 'controledepart') }}</h3></div>
             <div class="card-body">
                {% if dernier %}
-                  <p class="text-muted">{{ dernier.auteur }}, {{ dernier.date_controle|formatted_datetime }}{% if dernier.source == 'socle' %} (Socle){% endif %}{% if dernier.pc_ouvert is not null %}. {{ dernier.pc_ouvert ? __('PC ouvert.', 'controledepart') : __('PC non ouvert.', 'controledepart') }}{% endif %}</p>
+                  <p class="text-muted">{{ dernier.auteur }}, {{ dernier.date_controle|formatted_datetime }}{% if dernier.source == 'socle' %} (Socle){% endif %}{% if not dernier.applique %}, {{ __('reçu trop tard, sans effet', 'controledepart') }}{% endif %}{% if dernier.pc_ouvert is not null %}. {{ dernier.pc_ouvert ? __('PC ouvert.', 'controledepart') : __('PC non ouvert.', 'controledepart') }}{% endif %}</p>
                   {{ cd.reponses(dernier.points) }}
                {% else %}
                   <p class="text-muted mb-0">{{ __('Aucun contrôle pour le moment.', 'controledepart') }}</p>
@@ -73,7 +73,7 @@
                      <summary>{{ __('Contrôles précédents (%d)', 'controledepart')|format(controles|length - 1) }}</summary>
                      {% for ancien in controles|slice(1) %}
                         <div class="border-top mt-2 pt-2">
-                           <p class="text-muted mb-1">{{ ancien.auteur }}, {{ ancien.date_controle|formatted_datetime }}{% if ancien.source == 'socle' %} (Socle){% endif %}</p>
+                           <p class="text-muted mb-1">{{ ancien.auteur }}, {{ ancien.date_controle|formatted_datetime }}{% if ancien.source == 'socle' %} (Socle){% endif %}{% if not ancien.applique %}, {{ __('reçu trop tard, sans effet', 'controledepart') }}{% endif %}</p>
                            {{ cd.reponses(ancien.points) }}
                         </div>
                      {% endfor %}
@@ -167,13 +167,14 @@
    {% if actions.dossier %}
       {% embed '@controledepart/modale.html.twig' with {'cle': 'dossier', 'titre': __('Corriger le client ou le modèle', 'controledepart'), 'action': 'dossier', 'champs': {'fiches_id': f.id}, 'bouton': _x('button', 'Save'), 'icone': 'ti-device-floppy'} %}
          {% block corps %}
+            {% import '@controledepart/macros.html.twig' as cd %}
             {% if actions.ticket %}
                <label class="form-label" for="cd_ticket">{{ __('Numéro du ticket', 'controledepart') }}{{ cd.bulle(__('Le PC prend alors le client du ticket.', 'controledepart')) }}</label>
                <input type="number" class="form-control mb-3" id="cd_ticket" name="tickets_id" min="1">
             {% endif %}
             {% if actions.client %}
                <label class="form-label">{{ __('Client', 'controledepart') }}</label>
-               <div class="mb-3">{% do call('Entity::dropdown', [{'name': 'entities_id', 'value': f.client_connu ? f.entities_id : -1, 'display_emptychoice': not f.client_connu, 'emptylabel': __('Choisir le client', 'controledepart'), 'width': '100%'}]) %}</div>
+               <div class="mb-3">{% do call('Entity::dropdown', [{'name': 'entities_id', 'value': f.client_connu ? f.entities_id : -1, 'display_emptychoice': not f.client_connu, 'emptylabel': __('Choisir le client', 'controledepart'), 'width': '100%'}]) %}{{ cd.recu(recu) }}</div>
                {% if not actions.ticket %}
                   <label class="form-label" for="cd_commande">{{ __('Bon de commande', 'controledepart') }}</label>
                   <input type="text" class="form-control mb-3" id="cd_commande" name="commande" value="{{ f.commande }}" maxlength="64">

@@ -571,6 +571,12 @@
          } else if ('cdDescendre' in button.dataset && row.nextElementSibling) {
             row.nextElementSibling.after(row);
             button.focus();
+         } else if (button.dataset.cdProposer) {
+            // Le client proposé est choisi dans la liste ; rien n'est enregistré avant « Sauvegarder ».
+            const list = button.closest('form').querySelector('select[name="entities_id"]');
+            $all(list, 'option').filter((option) => option.value === button.dataset.cdProposer).forEach((option) => option.remove());
+            list.add(new Option(button.dataset.cdNom, button.dataset.cdProposer, true, true));
+            window.jQuery(list).trigger('change');
          } else if (button.dataset.cdCopier) {
             const input = document.getElementById(button.dataset.cdCopier);
             input.select();

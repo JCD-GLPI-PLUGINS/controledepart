@@ -45,6 +45,9 @@ class PluginControledepartConfig extends CommonGLPI
     /** @var array<int,array{neuf:int,sav:int}>|null */
     private static ?array $exceptions = null;
 
+    /** @var array<int,int> entité => entité au-dessus */
+    private static array $parents = [];
+
     public static function getTypeName($nb = 0)
     {
         return __('Contrôle départ', 'controledepart');
@@ -109,6 +112,7 @@ class PluginControledepartConfig extends CommonGLPI
     {
         self::$values = null;
         self::$exceptions = null;
+        self::$parents = [];
     }
 
     // ---- Niveaux ----------------------------------------------------------------------------------------------
@@ -151,7 +155,6 @@ class PluginControledepartConfig extends CommonGLPI
     private static function fromNearest(int $entities_id): array
     {
         global $DB;
-        static $parents = [];
 
         $path = [];
         $id   = $entities_id;
@@ -160,13 +163,41 @@ class PluginControledepartConfig extends CommonGLPI
             if ($id === 0) {
                 break;
             }
-            if (!isset($parents[$id])) {
+            if (!isset(self::$parents[$id])) {
                 $row = $DB->request(['SELECT' => 'entities_id', 'FROM' => 'glpi_entities', 'WHERE' => ['id' => $id]])->current();
-                $parents[$id] = $row === null ? 0 : (int) $row['entities_id'];
+                self::$parents[$id] = $row === null ? 0 : (int) $row['entities_id'];
             }
-            $id = $parents[$id];
+            $id = self::$parents[$id];
         }
         return $path;
+    }
+
+    /**
+     * Toutes les entités dont le niveau n'est pas le niveau général, entités du dessous comprises : un outil relié compare
+     * à l'identique.
+     *
+     * @return array<int,array{glpi_entite_id:int,neuf:int,sav:int}>
+     */
+    public static function exceptionsCompletes(): array
+    {
+        global $DB;
+
+        if (self::exceptions() === []) {
+            return [];
+        }
+        // Lues en une fois : niveau() n'interroge plus la base pour chacune.
+        foreach ($DB->request(['SELECT' => ['id', 'entities_id'], 'FROM' => 'glpi_entities', 'ORDER' => 'id']) as $row) {
+            self::$parents[(int) $row['id']] = (int) $row['entities_id'];
+        }
+        $general = ['neuf' => self::niveau('neuf'), 'sav' => self::niveau('sav')];
+        $list    = [];
+        foreach (array_keys(self::$parents + [0 => 0]) as $id) {
+            $levels = ['neuf' => self::niveau('neuf', $id), 'sav' => self::niveau('sav', $id)];
+            if ($levels !== $general) {
+                $list[] = ['glpi_entite_id' => $id] + $levels;
+            }
+        }
+        return $list;
     }
 
     /** Le plugin a-t-il quelque chose à montrer quelque part ? Au niveau 1 partout, rien n'apparaît. */

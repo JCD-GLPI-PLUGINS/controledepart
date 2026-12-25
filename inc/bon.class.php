@@ -146,9 +146,10 @@ class PluginControledepartBon
      * Cherchés chez le client du bon, et parmi les PC sans client connu. Un numéro court se trouverait dans n'importe quel
      * texte : il ne compte pas.
      *
+     * @param string[] $statuts états cherchés ; « parti » : la dernière fiche de chaque numéro
      * @return array<int,array<string,mixed>> fiche => ligne
      */
-    public static function fichesDansTexte(string $texte, int $entities_id): array
+    public static function fichesDansTexte(string $texte, int $entities_id, array $statuts = PluginControledepartPassage::ACTIFS): array
     {
         global $DB;
 
@@ -160,17 +161,18 @@ class PluginControledepartBon
         foreach ($DB->request([
             'FROM'  => PluginControledepartSchema::PREFIX . 'passages',
             'WHERE' => [
-                'statut'         => PluginControledepartPassage::ACTIFS,
+                'statut'         => $statuts,
                 'numero_interne' => 0,
                 'OR'             => ['entities_id' => $entities_id, 'client_connu' => 0],
             ],
+            'ORDER' => 'id',
         ]) as $row) {
             $code = (string) $row['code'];
             if (mb_strlen($code) >= self::COUPABLE && str_contains($plain, $code) && self::comparer($texte, $code) === 'conforme') {
-                $rows[(int) $row['id']] = $row;
+                $rows[$code] = $row;
             }
         }
-        return $rows;
+        return array_column($rows, null, 'id');
     }
 
     /**

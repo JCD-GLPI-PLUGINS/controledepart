@@ -1,0 +1,23 @@
+<?php
+
+/**
+ * Appel de l'API qui dépasse la mémoire permise : la réponse doit rester du JSON, « erreur_interne », sans détail.
+ *
+ * Usage : php api_panne.php <dossier GLPI>, la sortie est la réponse.
+ */
+
+$glpi = rtrim($argv[1] ?? '', '/');
+chdir($glpi);
+require "$glpi/vendor/autoload.php";
+(new \Glpi\Kernel\Kernel())->boot();
+
+global $DB;
+$DB = new class extends DB {
+    public function doQuery($query)
+    {
+        return str_repeat('x', 1 << 40);
+    }
+};
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$_SERVER['REMOTE_ADDR']    = '127.0.0.1';
+PluginControledepartApi::servir('ping');

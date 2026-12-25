@@ -94,6 +94,7 @@ class PluginControledepartEcran
             'par_lot'   => $byLot,
             'a_decider' => $waits && !$byLot && $boss,
             'le_mien'   => (int) $f['users_id_tech'] === $data['moi'],
+            'recu'      => self::clientRecu([$f], $data['corriger'] && $f['active']),
             'petite'    => PluginControledepartListe::points('responsable', (string) $f['type_appareil']),
             'actions'   => [
                 'refaire'            => $data['peut_saisir'] && $f['active'],
@@ -137,15 +138,16 @@ class PluginControledepartEcran
                     // Même règle que le moteur : la petite liste, pour ses propres PC à regarder.
                     $pc['petite']  = $pc['le_mien'] && ($pc['a_regarder'] || $lot['genre'] === 'sav')
                         ? PluginControledepartListe::points('responsable', (string) $pc['type_appareil']) : [];
-                    $pc['points']  = $pc['a_regarder'] ? (PluginControledepartPassage::controles((int) $pc['id'])[0]['points'] ?? []) : [];
+                    // SAV : la liste du technicien et le contrôle de l'outil comptent tous les deux.
+                    $pc['listes']  = !$pc['a_regarder'] ? [] : array_filter(PluginControledepartPassage::controles((int) $pc['id']), static fn(array $c): bool => $c['en_vigueur'] && $c['points'] !== []);
                 }
                 unset($pc);
                 $draws[] = $draw + ['pcs' => $pcs, 'regarder' => array_values(array_filter($pcs, static fn(array $p): bool => (bool) $p['a_regarder'])),
                                     'autres' => array_values(array_filter($pcs, static fn(array $p): bool => !$p['a_regarder']))];
             }
         }
-        $live    = array_filter($rows, static fn(array $f): bool => $f['statut'] !== 'clos');
-        $checked = count(array_filter($live, static fn(array $f): bool => in_array($f['statut'], PluginControledepartPassage::CONTROLES, true)));
+        $live    = PluginControledepartDecision::actuelles(array_filter($rows, static fn(array $f): bool => $f['statut'] !== 'clos'));
+        $checked = count(array_filter($live, static fn(array $f): bool => in_array($f['statut'], PluginControledepartPassage::CONTROLES, true) || PluginControledepartDecision::chezConstructeur($f)));
         $loose   = count(array_filter($live, static fn(array $f): bool => $f['statut'] === 'a_verifier' && (int) $f['tirages_id'] === 0 && (int) $f['niveau_applique'] >= 3));
         $shown   = array_values(array_filter($rows, self::visible(...)));
 
@@ -161,7 +163,19 @@ class PluginControledepartEcran
             // PC contrôlés qui attendent la fin du lot : un responsable peut les vérifier sans attendre.
             'en_attente' => $loose,
             'decision'  => PluginControledepartDecision::pourPlusieurs($rows, $lot['quantite'] === null ? null : (int) $lot['quantite']),
+            'recu'      => self::clientRecu($rows, $data['corriger']),
         ];
+    }
+
+    /** Client à compléter : ce que l'outil a envoyé, et les clients de GLPI qui y ressemblent. */
+    private static function clientRecu(array $rows, bool $corriger): ?array
+    {
+        foreach ($corriger ? $rows : [] as $f) {
+            if (!$f['client_connu'] && ($f['client_code'] ?? '') . ($f['client_nom'] ?? '') !== '') {
+                return ['texte' => trim($f['client_code'] . ' ' . $f['client_nom']), 'clients' => PluginControledepartPassage::proposerClients((string) $f['client_code'], (string) $f['client_nom'])];
+            }
+        }
+        return null;
     }
 
     // ---- Onglet d'un ticket ----------------------------------------------------------------------------------------

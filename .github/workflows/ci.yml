@@ -154,6 +154,13 @@ jobs:
       - name: Règles du plugin
         run: php plugin/.github/ci/test_moteur.php "$PWD/glpi"
 
+      # Le contrat d'échange avec les outils reliés, par de vrais appels au serveur lancé plus haut.
+      - name: Contrat d'échange
+        run: |
+          php plugin/.github/ci/test_api.php "$PWD/glpi" http://127.0.0.1:8088
+          # Mémoire dépassée : la réponse reste du JSON.
+          php plugin/.github/ci/api_panne.php "$PWD/glpi" 2>/dev/null | grep -q '^{"ok":false,"error":"erreur_interne"'
+
       # Désinstallé, le plugin ne laisse rien ; réinstallé, il repart.
       - name: Désinstaller, puis réinstaller
         run: |

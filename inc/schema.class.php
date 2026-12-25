@@ -235,7 +235,7 @@ class PluginControledepartSchema
                 UNIQUE KEY `users_id` (`users_id`)",
 
             'correspondances' => "$id,
-                `identifiant` {$text(128)},
+                `identifiant` VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT '',
                 `nom` {$text(255)},
                 `users_id` $fk,
                 `confirme` $bool,

@@ -121,11 +121,12 @@ class PluginControledepartCode
         $table = PluginControledepartPassage::getTable();
         $scope = static fn(string $t): array => $mes_clients ? getEntitiesRestrictCriteria($t) : [];
         $found = [];
+        $ghost = false;
 
         foreach (self::candidats($code) as $candidate) {
             // La fiche active d'abord ; sinon la dernière fiche close (PC déjà parti).
             $row = $DB->request([
-                'SELECT' => ['id', 'numero_interne'],
+                'SELECT' => ['id', 'numero_interne', 'statut', 'date_controle'],
                 'FROM'   => $table,
                 'WHERE'  => ['code' => $candidate] + $scope($table),
                 'ORDER'  => [new \Glpi\DBAL\QueryExpression('(`code_actif` IS NULL) ASC'), 'id DESC'],
@@ -133,6 +134,8 @@ class PluginControledepartCode
             ])->current();
             if ($row !== null) {
                 $found[$row['numero_interne'] ? 'numero_interne' : 'numero_serie'] = [(int) $row['id']];
+                // Scanné au départ avant l'arrivée des contrôles : ce code était peut-être celui d'un lot ou d'un bon.
+                $ghost = $row['statut'] === 'parti' && $row['date_controle'] === null;
                 break;
             }
         }
@@ -143,9 +146,15 @@ class PluginControledepartCode
         $list  = [];
         if ($order !== '') {
             $lotTable = PluginControledepartLot::getTable();
-            foreach ($DB->request(['SELECT' => 'id', 'FROM' => $lotTable, 'WHERE' => ['commande' => $order, 'genre' => 'neuf'] + $scope($lotTable), 'ORDER' => 'id']) as $row) {
-                $lots[] = (int) $row['id'];
+            foreach ($DB->request(['SELECT' => ['id', 'cle'], 'FROM' => $lotTable, 'WHERE' => ['commande' => $order, 'genre' => 'neuf'] + $scope($lotTable), 'ORDER' => 'id']) as $row) {
+                $lots[(string) $row['cle']] = (int) $row['id'];
             }
+            // Client à compléter, et plus aucun PC à faire partir : ce reste ne rend pas le bon ambigu.
+            if (count($lots) > 1 && isset($lots['C|?|' . $order])
+                && countElementsInTable($table, ['plugin_controledepart_lots_id' => $lots['C|?|' . $order], 'statut' => PluginControledepartPassage::ACTIFS]) === 0) {
+                unset($lots['C|?|' . $order]);
+            }
+            $lots = array_values($lots);
             foreach ($DB->request(['SELECT' => 'id', 'FROM' => $table, 'WHERE' => ($lots !== [] ? ['plugin_controledepart_lots_id' => $lots] : ['commande' => $order]) + $scope($table), 'ORDER' => 'id']) as $row) {
                 $list[] = (int) $row['id'];
             }
@@ -164,6 +173,9 @@ class PluginControledepartCode
 
         if ($found === []) {
             return $result;
+        }
+        if (count($found) > 1 && $ghost) {
+            array_shift($found);
         }
         $result['type']   = (string) array_key_first($found);
         $result['fiches'] = array_values(array_unique(array_merge(...array_values($found))));

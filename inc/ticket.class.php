@@ -72,6 +72,47 @@ class PluginControledepartTicket extends CommonGLPI
         return false;
     }
 
+    /**
+     * Ticket d'atelier encore ouvert qui porte ce numéro de série : matériel associé au ticket, ou saisi dans un rapport de
+     * RP. Un ticket d'installation n'est pas un SAV : sans le réglage « Tickets d'atelier », aucun ne compte.
+     *
+     * @return array{id:int,entities_id:int,date:int}|null le plus récent, et l'heure de son ouverture
+     */
+    public static function atelierDuPc(string $code): ?array
+    {
+        global $DB;
+
+        if ($code === '' || (PluginControledepartConfig::getList('tickets_groupes') === [] && PluginControledepartConfig::getList('tickets_categories') === [])) {
+            return null;
+        }
+        $ids = Plugin::isPluginActive('rp') && is_callable(['PluginRpMateriel', 'ticketsDuNumero']) ? PluginRpMateriel::ticketsDuNumero($code) : [];
+        foreach ([Computer::class, Monitor::class, Printer::class, Peripheral::class] as $itemtype) {
+            $table = $itemtype::getTable();
+            foreach ($DB->request([
+                'SELECT'     => 'l.tickets_id',
+                'FROM'       => $table,
+                'INNER JOIN' => ['glpi_items_tickets AS l' => ['ON' => ['l' => 'items_id', $table => 'id', ['AND' => ['l.itemtype' => $itemtype]]]]],
+                'WHERE'      => ["$table.serial" => $code, "$table.is_deleted" => 0],
+            ]) as $row) {
+                $ids[] = (int) $row['tickets_id'];
+            }
+        }
+        if ($ids === []) {
+            return null;
+        }
+        foreach ($DB->request([
+            'SELECT' => ['id', 'entities_id', 'date'],
+            'FROM'   => 'glpi_tickets',
+            'WHERE'  => ['id' => array_unique($ids), 'is_deleted' => 0, 'NOT' => ['status' => self::etatsFinis()]],
+            'ORDER'  => 'id DESC',
+        ]) as $row) {
+            if (self::estAtelier((int) $row['id']) && !self::sansMateriel((int) $row['id'])) {
+                return ['id' => (int) $row['id'], 'entities_id' => (int) $row['entities_id'], 'date' => (int) strtotime((string) $row['date'])];
+            }
+        }
+        return null;
+    }
+
     /** PC déjà suivi sur un autre ticket : ce qui empêche de le prendre ici, ou vide. Ancien ticket résolu : nouveau passage. */
     public static function dejaAilleurs(array $f, int $tickets_id): string
     {
