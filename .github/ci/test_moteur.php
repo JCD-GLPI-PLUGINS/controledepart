@@ -3,7 +3,7 @@
 /**
  * Essais des règles du plugin, sur une base d'essai seulement (elle est remplie de données fictives).
  *
- * Usage, dans un GLPI amorcé : php test_moteur.php [partie…]. Sans partie : toutes. Sort avec 1 au premier échec.
+ * Usage : php test_moteur.php <dossier GLPI> [partie…]. Sans partie : toutes. Sort avec 1 s'il y a un échec.
  */
 
 use PluginControledepartCode as Code;
@@ -17,11 +17,16 @@ use PluginControledepartResponsable as Responsable;
 use PluginControledepartTicket as Lien;
 
 if (!defined('GLPI_ROOT')) {
-    fwrite(STDERR, "À lancer dans un GLPI amorcé.\n");
-    exit(2);
+    if (!is_file(($argv[1] ?? '') . '/bin/console')) {
+        fwrite(STDERR, "Usage : php test_moteur.php <dossier GLPI> [partie…]\n");
+        exit(2);
+    }
+    chdir($argv[1]);
+    require './vendor/autoload.php';
+    (new \Glpi\Kernel\Kernel())->boot();
 }
 
-global $DB;
+global $DB, $CFG_GLPI;
 
 /** Écrit sans « echo » : une sortie ordinaire empêcherait GLPI de changer de session. */
 function dire(string $line): void

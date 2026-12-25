@@ -1,0 +1,17 @@
+# Site de documentation de Contrôle départ (dossier docs/ de la branche GLPI_11).
+title: Contrôle départ
+description: Documentation du plugin GLPI Contrôle départ (contrôle et validation des PC avant leur départ) — utilisateurs, administrateurs, développeurs
+lang: fr
+remote_theme: just-the-docs/just-the-docs@v0.10.0
+plugins:
+  - jekyll-remote-theme
+
+color_scheme: light
+search_enabled: true
+heading_anchors: true
+back_to_top: true
+back_to_top_text: "Haut de page"
+mermaid:
+  version: "10.9.1"
+
+footer_content: "Contrôle départ · Licence GPL v3+ · Les captures montrent des données fictives."
