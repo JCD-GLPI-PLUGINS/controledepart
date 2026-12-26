@@ -1,18 +1,25 @@
 {# Carte « Contrôle départ » de l'onglet des rapports d'un ticket (RP). Données : PluginControledepartEcran::ticket(). #}
+{% import '@controledepart/macros.html.twig' as cd %}
 <div class="card shadow-sm mb-4" data-cd>
    <div class="card-header d-flex align-items-center">
       <h3 class="card-title mb-0"><i class="ti ti-shield-check me-2" aria-hidden="true"></i>{{ __('Contrôle départ', 'controledepart') }}</h3>
       {% if peut_saisir and ouvert and niveau >= 2 %}<a class="btn btn-sm btn-outline-secondary ms-auto" href="{{ nouveau }}"><i class="ti ti-plus me-1" aria-hidden="true"></i>{{ __('Nouveau contrôle', 'controledepart') }}</a>{% endif %}
    </div>
    {% if fiches is empty %}
-      <div class="card-body">{{ __('Ticket d\'atelier sans PC contrôlé. Faire le contrôle, ou indiquer qu\'aucun matériel n\'est concerné.', 'controledepart') }}</div>
+      <div class="card-body d-flex flex-wrap align-items-center gap-2">
+         <span class="flex-fill">{{ __('Ticket d\'atelier sans PC contrôlé. Faire le contrôle, ou indiquer qu\'aucun matériel n\'est concerné.', 'controledepart') }}</span>
+         {% if peut_saisir %}
+            <form method="post" action="{{ web }}/front/action.php" data-cd-envoi>{{ cd.action(web, 'sans_materiel', {'tickets_id': tickets_id}) }}
+               <button type="submit" class="btn btn-sm btn-outline-secondary"><i class="ti ti-ban me-1" aria-hidden="true"></i>{{ __('Aucun matériel concerné', 'controledepart') }}</button></form>
+         {% endif %}
+      </div>
    {% else %}
       <ul class="list-group list-group-flush">
          {% for f in fiches %}
             <li class="list-group-item d-flex flex-wrap align-items-center gap-2">
                <a href="{{ f.url }}"><strong>{{ f.code }}</strong></a>{{ f.badge|raw }}
                <span class="flex-fill">{{ f.statut == 'refuse' ? (f.refus_motif ~ (f.refus_precision ? ' : ' ~ f.refus_precision)) : f.decision.message }}</span>
-               {% if peut_saisir and f.active and f.statut in ['refuse', 'en_preparation'] %}<a class="btn btn-sm btn-primary" href="{{ web }}/front/passage.form.php?refaire={{ f.id }}"><i class="ti ti-list-check me-1" aria-hidden="true"></i>{{ __('Refaire le contrôle', 'controledepart') }}</a>{% endif %}
+               {% if peut_saisir and f.active and f.niveau_applique >= 2 and f.statut in ['refuse', 'en_preparation'] %}<a class="btn btn-sm btn-primary" href="{{ web }}/front/passage.form.php?refaire={{ f.id }}"><i class="ti ti-list-check me-1" aria-hidden="true"></i>{{ __('Refaire le contrôle', 'controledepart') }}</a>{% endif %}
             </li>
          {% endfor %}
       </ul>

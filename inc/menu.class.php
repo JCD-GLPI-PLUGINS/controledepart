@@ -38,19 +38,31 @@ class PluginControledepartMenu extends CommonGLPI
             return $menu;
         }
 
+        // GLPI n'affiche pas les sous-pages d'un menu : ces liens sont en haut de chaque page, sauf celui de la page ouverte.
+        $pages = ['fiche' => PluginControledepartPassage::class, 'lot' => PluginControledepartLot::class]
+            + (PluginControledepartSuivi::canView() ? ['suivi' => PluginControledepartSuivi::class] : []);
+        $links = static function (string $here) use ($pages): array {
+            $found = [];
+            foreach (array_diff_key($pages, [$here => 1]) as $key => $class) {
+                $name = $key === 'suivi' ? $class::getTypeName() : $class::getMenuName();
+                $found['<i class="' . htmlescape($class::getIcon()) . '" aria-hidden="true"></i><span class="ms-1">' . htmlescape($name) . '</span>']
+                    = $key === 'suivi' ? $class::url() : $class::getSearchURL(false);
+            }
+            return $found;
+        };
         $new = PluginControledepartPassage::canCreate() ? ['add' => PluginControledepartPassage::getFormURL(false)] : [];
         foreach (['averifier' => PluginControledepartAverifier::class, 'fiche' => PluginControledepartPassage::class, 'lot' => PluginControledepartLot::class] as $key => $class) {
             $menu['options'][$key] = [
                 'title' => $class::getMenuName(),
                 'page'  => $class::getSearchURL(false),
                 'icon'  => $class::getIcon(),
-                'links' => ['search' => $class::getSearchURL(false)] + ($key === 'lot' ? [] : $new) + $settings,
+                'links' => ['search' => $class::getSearchURL(false)] + ($key === 'lot' ? [] : $new) + $links($key) + $settings,
             ];
         }
-        $menu['links'] += $new;
+        $menu['links'] = ['search' => $first] + $new + $links('') + $settings;
         if (PluginControledepartSuivi::canView()) {
             $menu['options']['suivi'] = ['title' => PluginControledepartSuivi::getTypeName(), 'page' => PluginControledepartSuivi::url(), 'icon' => PluginControledepartSuivi::getIcon(),
-                                         'links' => $settings];
+                                         'links' => $links('suivi') + $settings];
         }
         return $menu;
     }

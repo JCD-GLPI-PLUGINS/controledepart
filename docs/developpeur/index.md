@@ -92,7 +92,7 @@ bloque pas les PC déjà contrôlés.
 
 | Crochet du plugin | Quand | Contenu |
 |---|---|---|
-| `controledepart_ticket` | Après chaque action qui touche les PC d'un ticket, une fois la base validée | `['tickets_id' => 12]` |
+| `controledepart_ticket` | Après chaque action qui touche les PC d'un ticket, une fois la base validée | `['tickets_id' => 12, 'numeros' => ['ANCIEN' => 'NOUVEAU'], 'vers' => 0]`. `numeros` : seulement ceux qui viennent d'être corrigés. `vers` : le ticket gardé, quand celui-ci vient d'y être fusionné |
 
 ## Relier un autre plugin
 
@@ -113,6 +113,9 @@ PluginControledepartPasserelle::enregistrerSortie($sujet, ['source' => 'gestion'
 | Une signature déjà donnée | Ne pas appeler `avantSignature` : appeler `enregistrerSortie`, qui accepte toujours |
 | Rapport et bon ensemble | Un seul `avantSignature` avec le ticket **et** les bons |
 | Bon signé seul | `'rapport' => false` : un PC du ticket qui est sur un autre bon ne l'arrête pas |
+| Refus | `motifs` donne le code de chaque raison (`a_verifier`, `bl_different`, `retour_constructeur`…). À l'écran, montrer `message` |
+| Tâche créée quand tout est prêt | `etat()` : attendre tant que `constructeur` est vrai, le PC est parti chez le constructeur et pas encore revenu |
+| Numéro corrigé pendant qu'une fenêtre est ouverte | `numeros()` rend les anciens numéros du ticket et le bon |
 | Moteur occupé | `enregistrerSortie` rend `plus_tard` à vrai : le départ est dans `reprises`, la tâche automatique le reprend |
 
 Voir aussi : [Données](donnees.md), [Tests](tests.md), [Contrat d'échange](api.md) pour un outil hors de GLPI.

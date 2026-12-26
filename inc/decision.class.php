@@ -27,7 +27,9 @@ class PluginControledepartDecision
 
         switch ($f['statut']) {
             case 'parti':
-                return $answer(false, false, 'deja_parti', sprintf(__('%1$s : déjà parti le %2$s.', 'controledepart'), $code, Html::convDateTime($f['date_sortie'])));
+                return $answer(false, false, 'deja_parti', sprintf(self::envoyeConstructeur($f)
+                    ? __('%1$s : parti chez le constructeur le %2$s. Pour le rendre au client, refaire le contrôle. Remplacé par un autre : un responsable ferme cette fiche.', 'controledepart')
+                    : __('%1$s : déjà parti le %2$s.', 'controledepart'), $code, Html::convDateTime($f['date_sortie'])));
             case 'valide':
                 return $answer(true, false, 'valide', sprintf(__('%1$s : validé par %2$s.', 'controledepart'), $code, $f['valide_par']));
             case 'force':
@@ -38,7 +40,7 @@ class PluginControledepartDecision
                 break;
             default:
                 if (self::chezConstructeur($f)) {
-                    return $answer(true, false, 'non_concerne', sprintf(__('%s : envoi chez le constructeur, pas de validation.', 'controledepart'), $code));
+                    return $answer(true, false, 'non_concerne', sprintf(__('%s : envoi chez le constructeur, pas de validation. Pour le rendre au client, refaire le contrôle.', 'controledepart'), $code));
                 }
                 if (!PluginControledepartConfig::typeConcerne((string) $f['type_appareil'])) {
                     return $answer(true, false, 'non_concerne', sprintf(__('%s : ce type de matériel n\'est pas concerné.', 'controledepart'), $code));
@@ -50,9 +52,12 @@ class PluginControledepartDecision
                 $text = match ($why) {
                     'refuse'     => sprintf(__('%1$s : refusé par %2$s (%3$s). Corriger, puis refaire le contrôle.', 'controledepart'), $code, $f['refus_par'], $f['refus_motif']),
                     'a_verifier' => sprintf(__('%s : en attente d\'un responsable.', 'controledepart'), $code),
-                    default      => $f['origine'] === 'sav' && (int) $f['liste_ok'] === 1 && $f['socle_attendu'] && $f['socle_ok'] === null
-                        ? sprintf(__('%s : contrôle après réinstallation pas encore fait.', 'controledepart'), $code)
-                        : sprintf(__('%s : contrôle pas terminé. Le finir, puis le faire valider.', 'controledepart'), $code),
+                    default      => sprintf(match (true) {
+                        self::enDefaut($f) => __('%s : un point en défaut. Le corriger, puis refaire le contrôle.', 'controledepart'),
+                        $f['socle_attendu'] && $f['socle_ok'] === null && ($f['origine'] !== 'sav' || (int) $f['liste_ok'] === 1)
+                                           => __('%s : contrôle après réinstallation pas encore fait.', 'controledepart'),
+                        default            => __('%s : contrôle pas terminé. Le finir, puis le faire valider.', 'controledepart'),
+                    }, $code),
                 };
         }
         if ($level <= 2) {
@@ -61,10 +66,25 @@ class PluginControledepartDecision
         return $answer($level === 3, $level === 3, $why, $text);
     }
 
+    /** Contrôle fait, mais avec un point qui ne va pas. PC neuf : le dernier contrôle gagne. SAV : les deux comptent. */
+    public static function enDefaut(array $f): bool
+    {
+        $wrong = static fn($result): bool => $result !== null && (int) $result === 0;
+        return $f['statut'] === 'en_preparation'
+            && ($f['origine'] === 'sav' ? $wrong($f['liste_ok']) || $wrong($f['socle_ok']) : $wrong($f['liste_ok'] ?? $f['socle_ok']));
+    }
+
     /** Contrôlé pour un envoi chez le constructeur : libre de partir, même avec un défaut. Réinstallé depuis : à contrôler. */
     public static function chezConstructeur(array $f): bool
     {
         return $f['type_sortie'] === 'envoi_constructeur' && ($f['statut'] === 'controle' || ($f['statut'] === 'en_preparation' && (string) ($f['liste_ok'] ?? $f['socle_ok']) === '0'));
+    }
+
+    /** Envoyé chez le constructeur, ou sur le point de l'être. Ce trajet est libre ; la remise au client, au retour, ne l'est pas. */
+    public static function envoyeConstructeur(array $f): bool
+    {
+        return self::chezConstructeur($f)
+            || ($f['statut'] === 'parti' && $f['type_sortie'] === 'envoi_constructeur' && !in_array($f['sortie_mode'], ['signature', 'distance', 'hors_ligne'], true));
     }
 
     /**

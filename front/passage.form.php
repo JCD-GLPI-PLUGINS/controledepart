@@ -35,14 +35,22 @@ if (isset($_POST['controler'])) {
         if ($f === null) {
             throw new PluginControledepartRefus(__('Pour ce client, aucun contrôle n\'est à faire.', 'controledepart'));
         }
-        Session::addMessageAfterRedirect(htmlescape(match ($f['statut']) {
+        $alone = $f['statut'] === 'a_verifier' && PluginControledepartResponsable::manque();
+        $lot   = new PluginControledepartLot();
+        // Sans quantité, le plugin ne sait pas quand le lot est complet : une personne le dit.
+        $endless = !$alone && $f['statut'] === 'a_verifier' && PluginControledepartMoteur::fiche((int) $f['id'])['date_demande'] === null
+            && $lot->getFromDB((int) $f['plugin_controledepart_lots_id']) && $lot->fields['quantite'] === null;
+        Session::addMessageAfterRedirect(htmlescape($alone ? sprintf(__('%s : contrôle enregistré, mais aucun responsable actif ne peut le valider. Prévenir un administrateur.', 'controledepart'), $f['code']) : match ($f['statut']) {
             'valide'     => sprintf(__('%s : validé.', 'controledepart'), $f['code']),
-            'a_verifier' => $f['date_demande'] !== null || PluginControledepartMoteur::fiche((int) $f['id'])['date_demande'] !== null
+            'a_verifier' => $endless ? sprintf(__('%s : contrôle enregistré. Quand tous les PC sont contrôlés, ouvrir le lot et choisir « Lot terminé » : la demande part alors.', 'controledepart'), $f['code'])
+                : ($f['date_demande'] !== null || PluginControledepartMoteur::fiche((int) $f['id'])['date_demande'] !== null
                 ? sprintf(__('%s : contrôle enregistré, les responsables sont prévenus.', 'controledepart'), $f['code'])
-                : sprintf(__('%s : contrôle enregistré. La demande part quand le lot est complet.', 'controledepart'), $f['code']),
+                : sprintf(__('%s : contrôle enregistré. La demande part quand le lot est complet.', 'controledepart'), $f['code'])),
             'controle'   => sprintf(__('%s : contrôle enregistré, le PC peut partir.', 'controledepart'), $f['code']),
-            default      => sprintf(__('%s : contrôle enregistré, mais un point ne va pas. Corriger le PC, puis refaire le contrôle.', 'controledepart'), $f['code']),
-        }), false, in_array($f['statut'], ['valide', 'a_verifier', 'controle'], true) ? INFO : WARNING);
+            default      => PluginControledepartDecision::enDefaut($f)
+                ? sprintf(__('%s : contrôle enregistré, mais un point ne va pas. Corriger le PC, puis refaire le contrôle.', 'controledepart'), $f['code'])
+                : __('Contrôle enregistré.', 'controledepart') . ' ' . PluginControledepartDecision::pourFiche($f)['message'],
+        }) . ($endless ? ' <a href="' . htmlescape(PluginControledepartLot::getFormURLWithID($lot->getID())) . '">' . htmlescape(__('Ouvrir le lot', 'controledepart')) . '</a>' : ''), false, !$alone && in_array($f['statut'], ['valide', 'a_verifier', 'controle'], true) ? INFO : WARNING);
         Html::redirect($next && !$f['numero_interne']
             ? PluginControledepartPassage::getFormURL() . '?' . http_build_query(array_filter([
                 'origine'     => $f['origine'],

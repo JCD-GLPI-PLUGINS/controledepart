@@ -56,7 +56,7 @@
                <div class="card-body">
                   <label class="form-check"><input type="checkbox" class="form-check-input" name="transition_active" value="1" {{ v.transition_fin ? 'checked' }} data-cd-montre="cd_transition"><span class="form-check-label">{{ __('Codes inconnus : avertir au lieu de bloquer jusqu\'au…', 'controledepart') }}</span></label>
                   <div id="cd_transition" class="{{ v.transition_fin ? '' : 'd-none' }}">
-                     <input type="date" class="form-control w-auto mt-2" name="transition_fin" value="{{ v.transition_fin }}" min="{{ 'now'|date('Y-m-d') }}" aria-label="{{ __('Date de fin', 'controledepart') }}">
+                     <input type="date" class="form-control w-auto mt-2" name="transition_fin" value="{{ v.transition_fin }}" aria-label="{{ __('Date de fin', 'controledepart') }}">
                      <p class="text-muted mt-2 mb-0"><i class="ti ti-alert-triangle me-1" aria-hidden="true"></i>{{ __('Pendant ce temps, un PC jamais contrôlé peut partir. Utile pour écouler les PC préparés avant le niveau 4.', 'controledepart') }}</p>
                   </div>
                </div>

@@ -22,6 +22,12 @@ class PluginControledepartResponsable
         return $users_id > 0 && in_array($users_id, self::liste(), true);
     }
 
+    /** La personne connectée a-t-elle un collègue responsable ? Sinon, demander l'avis d'un collègue ne mène à rien. */
+    public static function aCollegue(): bool
+    {
+        return array_diff(self::liste(), [(int) Session::getLoginUserID()]) !== [];
+    }
+
     /** Un niveau demande une validation, et plus personne ne peut la donner : compte désactivé, groupe vidé. */
     public static function manque(): bool
     {

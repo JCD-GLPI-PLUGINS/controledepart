@@ -51,6 +51,12 @@ class PluginControledepartSuivi extends CommonGLPI
         $since = date('Y-m-d 00:00:00', strtotime("-$days days"));
         $where = [["$table.date_creation" => ['>=', $since]]] + getEntitiesRestrictCriteria($table);
         $date  = ['link' => 'AND', 'field' => 121, 'searchtype' => 'morethan', 'value' => "-{$days}DAY"];
+        // Un départ compte le jour où il a lieu, même si la fiche est plus ancienne. Pas parti (ticket résolu) : le jour de la fiche.
+        $left  = ['OR' => [["$table.date_sortie" => ['>=', $since]], ["$table.date_sortie" => null, "$table.date_creation" => ['>=', $since]]]];
+        $exit  = ['link' => 'AND', 'criteria' => [
+            ['field' => 16] + $date,
+            ['link' => 'OR', 'criteria' => [['link' => 'AND', 'field' => 16, 'searchtype' => 'contains', 'value' => 'NULL'], $date]],
+        ]];
         $flag  = static fn(int $field, $value, string $type = 'equals'): array => ['link' => 'AND', 'field' => $field, 'searchtype' => $type, 'value' => $value];
         // La liste des PC refusés donne les noms : elle est aux responsables. Les autres ont le nombre.
         $boss  = PluginControledepartResponsable::est();
@@ -67,11 +73,14 @@ class PluginControledepartSuivi extends CommonGLPI
             [__('Refusés au moins une fois', 'controledepart'), 'ti-circle-x', ['nb_refus' => ['>', 0]], $boss ? [$flag(17, '>0', 'contains')] : null, ''],
             [__('Auto-validés', 'controledepart'), 'ti-user-check', ['auto_valide' => 1], [$flag(21, 1)], __('Validés par le responsable qui les a préparés.', 'controledepart')],
             [__('Départs forcés', 'controledepart'), 'ti-alert-triangle', ['est_force' => 1], [$flag(22, 1)], ''],
-            [__('Auraient été bloqués', 'controledepart'), 'ti-lock-question', ['aurait_bloque' => 1], [$flag(23, 1)], __('Partis ou résolus sans validation au niveau 3. Au niveau 4, ils auraient été arrêtés.', 'controledepart')],
-            [__('Départs non contrôlés', 'controledepart'), 'ti-alert-octagon', ['depart_non_controle' => 1], [$flag(24, 1)], __('Partis sans validation au niveau 4 : signature hors ligne, colis déjà remis…', 'controledepart')],
-        ] as [$name, $icon, $criteria, $search, $help]) {
-            $cards[] = ['nom' => $name, 'icone' => $icon, 'nombre' => countElementsInTable($table, [$criteria, ...array_values(array_filter([$where]))]),
-                        'lien' => $search === null ? '' : self::lien(PluginControledepartPassage::class, [$date, ...$search]), 'bulle' => $help];
+            [__('Auraient été bloqués', 'controledepart'), 'ti-lock-question', ['aurait_bloque' => 1], [$flag(23, 1)], __('Partis ou résolus sans validation au niveau 3. Au niveau 4, ils auraient été arrêtés.', 'controledepart'), true],
+            [__('Départs non contrôlés', 'controledepart'), 'ti-alert-octagon', ['depart_non_controle' => 1], [$flag(24, 1)], __('Partis sans validation au niveau 4 : signature hors ligne, colis déjà remis…', 'controledepart'), true],
+        ] as $card) {
+            [$name, $icon, $criteria, $search, $help] = $card;
+            $exits   = !empty($card[5]);
+            $cards[] = ['nom' => $name, 'icone' => $icon,
+                        'nombre' => countElementsInTable($table, [$criteria, ...($exits ? [$left, getEntitiesRestrictCriteria($table)] : array_values(array_filter([$where])))]),
+                        'lien' => $search === null ? '' : self::lien(PluginControledepartPassage::class, [$exits ? $exit : $date, ...$search]), 'bulle' => $help];
         }
 
         // Temps d'attente d'un responsable, sans les PC validés par la personne qui les a préparés.
@@ -100,15 +109,18 @@ class PluginControledepartSuivi extends CommonGLPI
 
         $people = [];
         if ($boss) {
+            // Un technicien venu d'un outil relié, sans compte GLPI associé, est compté sous le nom reçu.
             foreach ($DB->request([
-                'SELECT'  => ['users_id_tech', new \Glpi\DBAL\QueryExpression('COUNT(*)', 'total'), new \Glpi\DBAL\QueryExpression('SUM(`nb_refus` > 0)', 'refuses')],
+                'SELECT'  => ['users_id_tech', new \Glpi\DBAL\QueryExpression("IF(`users_id_tech` = 0, `tech_nom`, '') AS `nom`"), new \Glpi\DBAL\QueryExpression('COUNT(*)', 'total'), new \Glpi\DBAL\QueryExpression('SUM(`nb_refus` > 0)', 'refuses')],
                 'FROM'    => $table,
-                'WHERE'   => ['users_id_tech' => ['>', 0], $where],
-                'GROUPBY' => 'users_id_tech',
+                'WHERE'   => [['OR' => ['users_id_tech' => ['>', 0], 'NOT' => ['tech_nom' => '']]], $where],
+                'GROUPBY' => ['users_id_tech', 'nom'],
                 'HAVING'  => ['refuses' => ['>', 0]],
             ]) as $row) {
-                $people[] = ['nom' => getUserName((int) $row['users_id_tech']), 'total' => (int) $row['total'], 'refuses' => (int) $row['refuses'],
-                             'lien' => self::lien(PluginControledepartPassage::class, [$date, $flag(17, '>0', 'contains'), $flag(11, (int) $row['users_id_tech'])])];
+                $known    = (int) $row['users_id_tech'] > 0;
+                $people[] = ['nom' => $known ? getUserName((int) $row['users_id_tech']) : (string) $row['nom'], 'total' => (int) $row['total'], 'refuses' => (int) $row['refuses'],
+                             'lien' => self::lien(PluginControledepartPassage::class, [$date, $flag(17, '>0', 'contains'),
+                                 $known ? $flag(11, (int) $row['users_id_tech']) : $flag(27, '^' . $row['nom'] . '$', 'contains'), ...($known ? [] : [$flag(11, 0)])])];
             }
             // Par nom, jamais du « meilleur » au « moins bon ».
             usort($people, static fn(array $a, array $b): int => strcoll($a['nom'], $b['nom']));

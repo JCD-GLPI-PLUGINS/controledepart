@@ -45,6 +45,12 @@ php .github/ci/test_moteur.php /chemin/vers/glpi lots sav   # deux parties
 | `recherche` | Filtres (dont « sauf »), droits sur les refus, contenu et destinataires des rappels |
 | `bons` | Comparaison du numéro de série et du bon |
 | `facade` | Ce que RP et Gestion appellent : un ou plusieurs PC, un ou plusieurs bons, départ, archive |
+| `retours` | PC revenu du constructeur, numéro corrigé transmis, texte d'une solution refusée gardé |
+| `transition` | Ticket d'atelier jamais contrôlé : vrais numéros au départ, période de transition, liens du menu |
+| `suivi` | Chaque nombre du Suivi est celui de la liste qu'il ouvre ; départ compté le jour où il a lieu |
+| `gestion` | Bon écrit pour un autre PC : arrêté, montré sur la fiche, puis départ forcé. Passée si Gestion n'est pas installé |
+| `phrases` | Ce que disent les écrans : défaut, demande pas partie, PC dont le bon n'est pas signé |
+| `relecture` | PC remplacé par le constructeur, bon sans PC, plusieurs PC dans une fenêtre, marque vidée, lot refusé en entier |
 | `occupe` | Verrou pris par un autre : le départ est noté, puis repris une seule fois |
 
 ## Le contrat d'échange

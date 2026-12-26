@@ -1,6 +1,6 @@
 {# Champ de scan au-dessus de « À vérifier » : ouvre directement la fiche ou le lot. #}
 {% import '@controledepart/macros.html.twig' as cd %}
-{% if manque %}{{ cd.alerte('danger', 'ti-alert-circle', __('Aucun responsable actif : plus personne ne peut valider un PC. Demander à un administrateur d\'en choisir dans la configuration de Contrôle départ.', 'controledepart')) }}{% endif %}
+{% if manque %}{{ cd.sans_responsable() }}{% endif %}
 <div class="card mb-3" data-cd>
    <div class="card-body">
       <form method="get" action="{{ web }}/front/averifier.php" class="d-flex flex-wrap align-items-end gap-2">
@@ -14,7 +14,7 @@
       </form>
       {% if resultat %}
          <div class="mt-3">{{ cd.alerte('info', 'ti-info-circle', resultat.message) }}</div>
-         {% if resultat.choix is not empty %}{{ cd.pcs(resultat.choix) }}
+         {% if resultat.choix is not empty %}{{ cd.pcs(resultat.choix, true) }}
          {% elseif peut_saisir %}<a class="btn btn-primary" href="{{ web }}/front/passage.form.php?code={{ resultat.code|url_encode }}"><i class="ti ti-plus me-1" aria-hidden="true"></i>{{ __('Faire le contrôle de ce PC', 'controledepart') }}</a>{% endif %}
       {% endif %}
    </div>

@@ -33,6 +33,7 @@ class PluginControledepartEcran
             'sorties'     => PluginControledepartPassage::sorties(),
             'niveaux'     => PluginControledepartPassage::niveaux(),
             'moi'         => (int) Session::getLoginUserID(),
+            'manque'      => PluginControledepartResponsable::manque(),
         ];
     }
 
@@ -81,12 +82,25 @@ class PluginControledepartEcran
         // Un lot de neufs se valide en entier, sur sa page.
         $byLot  = $waits && $lot !== null && $f['origine'] !== 'sav' && $inDraw !== 1;
         $checks = PluginControledepartPassage::controles((int) $f['id']);
+        $bons   = PluginControledepartBon::pourFiche((int) $f['id']);
+        $wrong  = [];
+        try {
+            $wrong = PluginControledepartPasserelle::bonsDifferents($fields);
+        } catch (Throwable $e) {
+            // Un bon illisible ne ferme pas la fiche.
+            PluginControledepartJournal::panne($e);
+        }
+        $open = (int) $f['tickets_id'] > 0 && PluginControledepartTicket::estOuvert((int) $f['tickets_id']);
+        // Validé, mais son bon porte le numéro d'un autre : le même arrêt que pour une signature.
+        $stop = $f['decision']['motif'] === 'valide' && $wrong !== [];
+        $away = $f['statut'] === 'parti' && PluginControledepartDecision::envoyeConstructeur($f);
 
         return $data + [
             'f'         => $f,
             'lot'       => $lot === null ? null : $lot + ['url' => PluginControledepartLot::getFormURLWithID((int) $lot['id']), 'nb' => $peers],
             'controles' => $checks,
-            'bons'      => PluginControledepartBon::pourFiche((int) $f['id']),
+            'bons'      => $bons,
+            'differents' => $f['active'] ? $wrong : [],
             'comparaisons' => PluginControledepartBon::comparaisons(),
             'ticket'    => (int) $f['tickets_id'] > 0 ? Ticket::getFormURLWithID((int) $f['tickets_id']) : '',
             'materiel'  => $f['itemtype'] !== '' && is_a($f['itemtype'], CommonDBTM::class, true) && (new $f['itemtype']())->can((int) $f['items_id'], READ)
@@ -94,16 +108,23 @@ class PluginControledepartEcran
             'par_lot'   => $byLot,
             'a_decider' => $waits && !$byLot && $boss,
             'le_mien'   => (int) $f['users_id_tech'] === $data['moi'],
+            'collegue'  => $waits && PluginControledepartResponsable::aCollegue(),
             'recu'      => self::clientRecu([$f], $data['corriger'] && $f['active']),
             'petite'    => PluginControledepartListe::points('responsable', (string) $f['type_appareil']),
+            // PC neuf refusé : tous ceux de son lot qui attendent le sont avec lui, demandés ensemble ou non.
+            'lot_entier' => $waits && $lot !== null && $f['origine'] !== 'sav'
+                && countElementsInTable(PluginControledepartPassage::getTable(), ['plugin_controledepart_lots_id' => $lot['id'], 'statut' => 'a_verifier']) > 1,
             'actions'   => [
-                'refaire'            => $data['peut_saisir'] && $f['active'],
-                'forcer'             => $boss && $f['active'] && (!$f['decision']['autorise'] || $f['decision']['avertissement']
-                    || ($f['decision']['motif'] === 'valide' && PluginControledepartBon::different((int) $f['id']))),
-                'clore'              => $boss && $f['active'],
+                'refaire'            => $data['peut_saisir'] && $f['active'] && (int) $f['niveau_applique'] >= 2,
+                // Fiche terminée : le PC revenu, ou fermé par erreur, a une nouvelle fiche.
+                'nouveau'            => $data['peut_saisir'] && !$f['active'] ? PluginControledepartPassage::getFormURL() . '?'
+                    . http_build_query(['code' => $f['code']] + ($open ? ['origine' => 'sav', 'tickets_id' => (int) $f['tickets_id']] : [])) : '',
+                'forcer'             => $boss && $f['active'] && (!$f['decision']['autorise'] || $f['decision']['avertissement'] || $stop),
+                'clore'              => $boss && ($f['active'] || ($away && !PluginControledepartTicket::repasse($f))),
                 'annuler_validation' => $boss && in_array($f['statut'], ['valide', 'force'], true),
-                'depart'             => $data['peut_saisir'] && $f['active'] && $f['decision']['autorise'],
-                'annuler_depart'     => $boss && $f['statut'] === 'parti',
+                'depart'             => $data['peut_saisir'] && $f['active'] && $f['decision']['autorise'] && (!$stop || $f['decision']['niveau'] <= 3),
+                // Revenu avec une nouvelle fiche : l'ancienne reste terminée.
+                'annuler_depart'     => $boss && $f['statut'] === 'parti' && PluginControledepartMoteur::ficheActive((string) $f['code']) === null,
                 'sortir_du_lot'      => $boss && $f['active'] && $lot !== null && $lot['genre'] !== 'sav' && $peers > 1,
                 'dossier'            => $data['corriger'] && $f['active'],
                 // Un bon arrive parfois après le départ.
@@ -157,6 +178,7 @@ class PluginControledepartEcran
             'fiches'    => $shown,
             'masques'   => count($rows) - count($shown),
             'demandes'  => $draws,
+            'lot_entier' => $lot['genre'] !== 'sav' && count(array_keys(array_column($rows, 'statut'), 'a_verifier', true)) > 1,
             'controles' => $checked,
             'presents'  => count($live),
             'attendus'  => $lot['quantite'] === null ? null : max((int) $lot['quantite'], count($live)),
@@ -232,6 +254,10 @@ class PluginControledepartEcran
             $page = self::etapeListe($values, $in) + $page;
         } catch (PluginControledepartRefus $e) {
             $page['erreur'] = $erreur !== '' ? $erreur : $e->getMessage();
+        }
+        if ($page['v']['entities_id'] !== null && !Session::haveAccessToEntity($page['v']['entities_id'])) {
+            // Un client hors du périmètre n'est pas repris dans la page : son nom ne se montre pas.
+            $page['v']['entities_id'] = null;
         }
         return $page;
     }
@@ -351,6 +377,7 @@ class PluginControledepartEcran
                 'lot'         => $lot === null ? null : ['nom' => $lot['name'], 'quantite' => $lot['quantite'],
                     'nb' => countElementsInTable(PluginControledepartPassage::getTable(), ['plugin_controledepart_lots_id' => $lot['id'], 'NOT' => ['statut' => 'clos']])],
                 'boss'        => $boss,
+                'collegue'    => $boss && PluginControledepartResponsable::aCollegue(),
                 'suivant'     => $f === null,
             ],
             'listes'  => self::listesPour($origine, $boss),

@@ -34,6 +34,19 @@
       // Personne n'attend ce PC : le bouton ne parle pas de validation.
       $all(form, '[data-cd-validation]').forEach((button) => { show(button, !maker && !excluded); button.disabled = maker || excluded; });
       $all(form, '[data-cd-sans-validation]').forEach((button) => { show(button, maker || excluded); button.disabled = !maker && !excluded; });
+      form.dataset.cdLibre = maker || excluded ? '1' : '';
+      const card = form.closest('[data-cd-carte]');
+      if (card) {
+         refreshEnd(card);
+      }
+   }
+
+   /** Bas de la carte : si aucun de ses PC n'attend de validation, le bouton n'en parle pas. */
+   function refreshEnd(card) {
+      const asked = $all(card, '[data-cd-pc]').filter((block) => block.querySelector('[data-cd-type]'));
+      const free = asked.length > 0 && asked.every((block) => block.dataset.cdLibre === '1');
+      $all(card, '[data-cd-suite] [data-cd-validation]').forEach((element) => show(element, !free));
+      $all(card, '[data-cd-suite] [data-cd-sans-validation]').forEach((element) => show(element, free));
    }
 
    function refreshPoint(point) {
@@ -57,16 +70,17 @@
       code.required = !without;
    }
 
-   // ---- Demande d'un lot : « Valider » attend que tous les PC désignés soient cochés ----
+   // ---- « Valider » attend que tous les PC désignés soient cochés, et qu'aucun défaut ne soit noté ----
 
    function refreshRequest(form) {
       const boxes = $all(form, '[data-cd-vu]');
       const left = boxes.filter((box) => !box.checked).length;
       const button = form.querySelector('button[type="submit"]');
       const text = form.querySelector('[data-cd-reste]');
+      const wrong = $all(form, '[data-cd-obligatoire] input[value="defaut"]:checked').length > 0;
       if (button && text) {
-         button.disabled = left > 0;
-         text.textContent = left > 0 ? 'Cocher chaque PC regardé (reste ' + left + ').' : '';
+         button.disabled = left > 0 || wrong;
+         text.textContent = wrong ? 'Un défaut est noté : corriger le PC, ou le refuser.' : (left > 0 ? 'Cocher chaque PC regardé (reste ' + left + ').' : '');
       }
    }
 
@@ -294,8 +308,11 @@
             more.querySelector('[name="cd_collegue"]').checked = true;
          }
       }
-      if (wasClosed && !state.ferme) {
-         say(card, 'Contrôle départ : validé, la signature est ouverte.');
+      refreshEnd(card);
+      if (wasClosed !== state.ferme) {
+         // Une phrase écrite avant ce changement ne dit plus la vérité.
+         fault(card, '');
+         say(card, state.ferme ? '' : 'Contrôle départ : la signature est ouverte.');
       }
    }
 
@@ -317,6 +334,7 @@
       return call(card, '').then((answer) => { if (answer.etat) { apply(card, answer.etat, corrected); } }, () => { /* sans réseau : l'écran reste tel quel */ });
    }
 
+   /** @returns {Promise<boolean|null>} vrai : fait ; null : refusé, la carte dit pourquoi ; faux : pas de réponse, ou panne */
    function ask(card, action, button) {
       if (button) {
          button.disabled = true;
@@ -332,7 +350,7 @@
          if (answer.ok && answer.message) {
             say(card, answer.message);
          }
-         return answer.ok === true;
+         return answer.ok === true ? true : (answer.panne ? false : null);
       }, () => {
          fault(card, 'Pas de réponse du serveur. Vérifier la connexion, puis recommencer.');
          return false;
@@ -378,12 +396,18 @@
       say(card, 'Vérification en cours.');
       const answered = $all(card, '[data-cd-pc] input[type="radio"]:checked').some((input) => !input.closest('fieldset[disabled]'));
       const first = !isWorkshop(card) && answered ? ask(card, 'demander', null) : Promise.resolve(true);
-      return first.then(() => {
+      return first.then((saved) => {
+         if (saved === null && card.dataset.cdFerme !== '1' && !card.cdSansControle) {
+            // La signature est libre, mais ces réponses ne sont pas enregistrées : la personne le sait avant d'envoyer.
+            card.cdSansControle = true;
+            fault(card, card.querySelector('[data-cd-erreur] span').textContent + ' Pour envoyer sans ce contrôle, appuyer de nouveau.');
+            return false;
+         }
          // Fenêtre sans signature : elle ne produit qu'un document, aucun PC ne part avec.
          if (!remote && !isWorkshop(card) && card.dataset.cdSignature !== '1') {
             return true;
          }
-         // Une liste incomplète n'arrête pas une signature ouverte : seule la vérification qui suit le peut.
+         // Une liste incomplète n'arrête pas deux fois une signature ouverte : seule la vérification qui suit le peut.
          if (card.dataset.cdFerme === '1') {
             return false;
          }
@@ -417,8 +441,10 @@
       if (!card || !card.isConnected || (modal && !modal.classList.contains('show'))) {
          return false;
       }
-      fault(card, 'Rien n\'a été envoyé. ' + text);
-      refreshCard(card);
+      const said = 'Rien n\'a été envoyé. ' + text;
+      fault(card, said);
+      // La signature a pu se fermer entre-temps : la carte relue efface ses phrases, celle-ci reste.
+      refreshCard(card).then(() => fault(card, said));
       return true;
    }
 
@@ -516,6 +542,9 @@
             ask(card, 'sans_materiel', button);
          }
       });
+      let touched = false; // dernier geste : souris ou doigt, sinon clavier
+      window.addEventListener('pointerdown', () => { touched = true; }, true);
+      window.addEventListener('keydown', () => { touched = false; }, true);
       document.addEventListener('change', (event) => {
          const target = event.target;
          if (target instanceof HTMLInputElement && target.name === 'bl_ids[]' && cardOf(target.form)) {
@@ -528,9 +557,18 @@
          const point = target.closest('[data-cd-point]');
          if (point && target.type === 'radio') {
             const comment = refreshPoint(point);
-            if (comment) {
+            // Au clavier, les flèches passent par « Défaut » pour aller plus loin : le curseur reste sur le choix.
+            if (comment && touched) {
                comment.focus();
             }
+            const request = target.closest('[data-cd-demande]');
+            if (request) {
+               refreshRequest(request);
+            }
+         }
+         const card = target.closest('[data-cd-carte]');
+         if (card) {
+            card.cdSansControle = false;
          }
          if (target.matches('[data-cd-type], [data-cd-sortie]')) {
             refreshList(target.closest('[data-cd-pc]') || target.form);

@@ -11,6 +11,7 @@
       {% if not f.client_connu %}<span class="badge bg-orange-lt"><i class="ti ti-alert-triangle me-1" aria-hidden="true"></i>{{ __('Client à compléter', 'controledepart') }}</span>{% endif %}
    </div>
 
+   {% if manque and f.statut == 'a_verifier' %}{{ cd.sans_responsable() }}{% endif %}
    {% if f.statut == 'refuse' %}
       <div class="alert alert-warning d-flex align-items-start" role="alert">
          <i class="ti ti-circle-x me-2 mt-1" aria-hidden="true"></i>
@@ -27,29 +28,32 @@
    {% elseif f.depart_non_controle %}
       {{ cd.alerte('warning', 'ti-alert-octagon', __('Ce PC est parti sans validation.', 'controledepart')) }}
    {% endif %}
-   {% if f.active %}{% for bon in bons|filter(b => b.comparaison == 'different') %}
-      {{ cd.alerte('warning', 'ti-file-alert', __('Le bon %s porte un autre numéro de série. Vérifier que c\'est le bon PC et le bon client.', 'controledepart')|format(bon.numero)) }}
-   {% endfor %}{% endif %}
+   {% for numero in differents %}
+      {{ cd.alerte('warning', 'ti-file-alert', __('Le bon %s porte un autre numéro de série. Vérifier que c\'est le bon PC et le bon client.', 'controledepart')|format(numero)) }}
+   {% endfor %}
 
    <div class="row">
       <div class="col-lg-7">
          {% if a_decider %}
-            <form method="post" action="{{ web }}/front/action.php" class="card mb-3" data-cd-envoi>
+            <form method="post" action="{{ web }}/front/action.php" class="card mb-3" data-cd-envoi data-cd-demande>
                {{ cd.action(web, 'valider', {'fiches_id': f.id}) }}
                <div class="card-header"><h3 class="card-title"><i class="ti ti-eye-check me-2" aria-hidden="true"></i>{{ __('À vérifier', 'controledepart') }}</h3></div>
                <div class="card-body">
                   {% if le_mien %}
-                     <p>{{ __('PC préparé par la personne connectée : répondre à la petite liste pour le valider, ou laisser un collègue le vérifier.', 'controledepart') }}</p>
+                     <p>{{ collegue ? __('PC préparé par la personne connectée : répondre à la petite liste pour le valider, ou laisser un collègue le vérifier.', 'controledepart') : __('PC préparé par la personne connectée : répondre à la petite liste pour le valider.', 'controledepart') }}</p>
                      {{ cd.points(petite, 'petites[' ~ f.id ~ ']', {}, 'petite') }}
-                  {% elseif f.origine == 'sav' and f.pc_ouvert == 0 %}
+                  {% elseif f.deja_refuse %}
+                     <p class="mb-0">{{ __('PC déjà refusé : vérifier que le défaut est corrigé, puis choisir.', 'controledepart') }}</p>
+                  {% elseif f.origine == 'sav' and f.pc_ouvert == 0 and not f.a_regarder %}
                      <p class="mb-0">{{ __('PC non ouvert : la liste du technicien suffit.', 'controledepart') }}</p>
                   {% else %}
                      <p class="mb-0">{{ __('Regarder le PC, puis choisir.', 'controledepart') }}</p>
                   {% endif %}
                </div>
-               <div class="card-footer d-flex gap-2">
+               <div class="card-footer d-flex flex-wrap align-items-center gap-2">
                   <button type="submit" class="btn btn-success"><i class="ti ti-circle-check me-1" aria-hidden="true"></i>{{ __('Valider', 'controledepart') }}</button>
                   <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#cd_refus"><i class="ti ti-circle-x me-1" aria-hidden="true"></i>{{ __('Refuser', 'controledepart') }}</button>
+                  <span class="text-muted" role="status" data-cd-reste></span>
                </div>
             </form>
          {% elseif par_lot %}
@@ -123,6 +127,7 @@
          <div class="card mb-3">
             <div class="card-header"><h3 class="card-title"><i class="ti ti-settings me-2" aria-hidden="true"></i>{{ __('Actions', 'controledepart') }}</h3></div>
             <div class="list-group list-group-flush">
+               {% if actions.nouveau %}<a class="list-group-item list-group-item-action" href="{{ actions.nouveau }}"><i class="ti ti-plus me-2" aria-hidden="true"></i>{{ __('Nouveau contrôle', 'controledepart') }}</a>{% endif %}
                {% if actions.refaire %}<a class="list-group-item list-group-item-action" href="{{ web }}/front/passage.form.php?refaire={{ f.id }}"><i class="ti ti-list-check me-2" aria-hidden="true"></i>{{ dernier ? __('Refaire le contrôle', 'controledepart') : __('Faire le contrôle', 'controledepart') }}</a>{% endif %}
                {% if actions.depart %}<button type="button" class="list-group-item list-group-item-action" data-bs-toggle="modal" data-bs-target="#cd_depart"><i class="ti ti-truck-delivery me-2" aria-hidden="true"></i>{{ __('Enregistrer le départ', 'controledepart') }}</button>{% endif %}
                {% if actions.annuler_depart %}<button type="button" class="list-group-item list-group-item-action" data-bs-toggle="modal" data-bs-target="#cd_retour"><i class="ti ti-truck-return me-2" aria-hidden="true"></i>{{ __('Annuler le départ (PC revenu)', 'controledepart') }}</button>{% endif %}
@@ -134,7 +139,7 @@
                {% if actions.sortir_du_lot %}<button type="button" class="list-group-item list-group-item-action" data-bs-toggle="modal" data-bs-target="#cd_hors_lot"><i class="ti ti-package-export me-2" aria-hidden="true"></i>{{ __('Sortir du lot', 'controledepart') }}</button>{% endif %}
                {% if actions.annuler_validation %}<button type="button" class="list-group-item list-group-item-action" data-bs-toggle="modal" data-bs-target="#cd_annuler"><i class="ti ti-arrow-back-up me-2" aria-hidden="true"></i>{{ f.statut == 'force' ? __('Annuler le départ forcé', 'controledepart') : __('Annuler la validation', 'controledepart') }}</button>{% endif %}
                {% if actions.forcer %}<button type="button" class="list-group-item list-group-item-action" data-bs-toggle="modal" data-bs-target="#cd_forcer"><i class="ti ti-alert-triangle me-2" aria-hidden="true"></i>{{ __('Forcer le départ', 'controledepart') }}</button>{% endif %}
-               {% if actions.clore %}<button type="button" class="list-group-item list-group-item-action" data-bs-toggle="modal" data-bs-target="#cd_clore"><i class="ti ti-archive me-2" aria-hidden="true"></i>{{ __('Fermer sans départ', 'controledepart') }}</button>{% endif %}
+               {% if actions.clore %}<button type="button" class="list-group-item list-group-item-action" data-bs-toggle="modal" data-bs-target="#cd_clore"><i class="ti ti-archive me-2" aria-hidden="true"></i>{{ f.active ? __('Fermer sans départ', 'controledepart') : __('Fermer : PC remplacé', 'controledepart') }}</button>{% endif %}
                {% if actions.feuille_numero %}<a class="list-group-item list-group-item-action" target="_blank" rel="noopener" href="{{ web }}/front/feuille.php?id={{ f.id }}&amp;type=numero"><i class="ti ti-printer me-2" aria-hidden="true"></i>{{ __('Imprimer le numéro', 'controledepart') }}</a>{% endif %}
                {% if actions.feuille_bon %}<a class="list-group-item list-group-item-action" target="_blank" rel="noopener" href="{{ web }}/front/feuille.php?id={{ f.id }}&amp;type=bon"><i class="ti ti-printer me-2" aria-hidden="true"></i>{{ __('Imprimer « Bon à partir »', 'controledepart') }}</a>{% endif %}
                {% if actions|filter((v, k) => v and k not in ['client', 'ticket']) is empty %}<div class="list-group-item text-muted">{{ __('Aucune action possible avec ce compte.', 'controledepart') }}</div>{% endif %}
@@ -144,14 +149,18 @@
    </div>
 
    {% if a_decider %}
-      {% include '@controledepart/refus.html.twig' with {'cle': 'refus', 'pcs': [f], 'lot_entier': false} only %}
+      {% include '@controledepart/refus.html.twig' with {'cle': 'refus', 'pcs': [f], 'lot_entier': lot_entier} only %}
    {% endif %}
    {% if actions.depart %}
       {% embed '@controledepart/modale.html.twig' with {'cle': 'depart', 'titre': __('Enregistrer le départ', 'controledepart'), 'action': 'depart', 'champs': {'fiches_id': f.id}, 'bouton': __('Le PC est parti', 'controledepart'), 'icone': 'ti-truck-delivery'} %}
          {% block corps %}
+            {% if f.type_sortie == 'envoi_constructeur' %}
+               <input type="hidden" name="mode" value="transporteur"><p class="mb-0">{{ f.decision.message }}</p>
+            {% else %}
             {% for valeur, nom in {'technicien': __('Remis au client ou livré par un technicien', 'controledepart'), 'transporteur': __('Remis à un transporteur', 'controledepart')} %}
                <label class="form-check"><input class="form-check-input" type="radio" name="mode" value="{{ valeur }}" required><span class="form-check-label">{{ nom }}</span></label>
             {% endfor %}
+            {% endif %}
          {% endblock %}
       {% endembed %}
    {% endif %}
@@ -221,11 +230,11 @@
       {% include '@controledepart/forcer.html.twig' with {'cle': 'forcer', 'champs': {'fiches_id': f.id}} %}
    {% endif %}
    {% if actions.clore %}
-      {% embed '@controledepart/modale.html.twig' with {'cle': 'clore', 'titre': __('Fermer sans départ', 'controledepart'), 'action': 'clore', 'champs': {'fiches_id': f.id}, 'bouton': __('Fermer la fiche', 'controledepart'), 'icone': 'ti-archive'} %}
+      {% embed '@controledepart/modale.html.twig' with {'cle': 'clore', 'titre': f.active ? __('Fermer sans départ', 'controledepart') : __('Fermer : PC remplacé', 'controledepart'), 'action': 'clore', 'champs': {'fiches_id': f.id}, 'bouton': __('Fermer la fiche', 'controledepart'), 'icone': 'ti-archive'} %}
          {% block corps %}
-            <p>{{ __('Définitif. Si le PC doit partir plus tard, il faudra un nouveau contrôle.', 'controledepart') }}</p>
+            <p>{{ f.active ? __('Définitif. Si le PC doit partir plus tard, il faudra un nouveau contrôle.', 'controledepart') : __('Définitif. Ce PC ne reviendra pas du constructeur : il ne retient plus la signature du client.', 'controledepart') }}</p>
             <label class="form-label required" for="cd_clore_motif">{{ __('Motif', 'controledepart') }}</label>
-            <input type="text" class="form-control" id="cd_clore_motif" name="motif" maxlength="255" required placeholder="{{ __('Installé chez le client, mis au rebut, erreur de numéro…', 'controledepart') }}">
+            <input type="text" class="form-control" id="cd_clore_motif" name="motif" maxlength="255" required placeholder="{{ f.active ? __('Installé chez le client, mis au rebut, erreur de numéro…', 'controledepart') : __('Échangé par le constructeur, numéro du nouveau PC…', 'controledepart') }}">
          {% endblock %}
       {% endembed %}
    {% endif %}

@@ -1,6 +1,8 @@
 {# Bas de la carte : ce qui se passe maintenant, et ce qu'il reste à faire. #}
-{% if pcs is empty and attendu %}
-   <p class="text-muted mb-0">{{ contexte != 'atelier' ? __('Ticket d\'atelier : saisir le numéro de série du PC dans « Matériel », ou indiquer qu\'aucun matériel n\'est concerné.', 'controledepart') : __('Saisir un numéro de série dans « Matériel » pour voir la liste à vérifier.', 'controledepart') }}</p>
+{% if pcs is empty and attendu and sans_materiel and contexte != 'atelier' %}
+   <p class="mb-0"><i class="ti ti-ban me-1" aria-hidden="true"></i>{{ __('Aucun matériel concerné : réponse enregistrée.', 'controledepart') }}</p>
+{% elseif pcs is empty and attendu %}
+   <p class="text-muted mb-0">{{ contexte != 'atelier' ? __('Ticket d\'atelier : saisir le numéro de série du PC dans « Matériel », ou indiquer qu\'aucun matériel n\'est concerné.', 'controledepart') : __('Saisir un numéro de série dans « Matériel » pour voir la liste à vérifier.', 'controledepart') ~ ' ' ~ sans_numero }}</p>
    {% if contexte != 'atelier' and saisir %}
       <button type="button" class="btn btn-outline-secondary mt-2" data-cd-sans-materiel><i class="ti ti-ban me-1" aria-hidden="true"></i>{{ __('Aucun matériel concerné', 'controledepart') }}</button>
    {% endif %}
@@ -11,17 +13,21 @@
 {% if questions %}
    {% if contexte != 'atelier' %}
       <div class="d-flex flex-wrap align-items-center gap-3 mt-3">
-         <button type="button" class="btn {{ boss ? 'btn-success' : 'btn-primary' }}" data-cd-demander>
+         {% if niveau >= 3 %}<button type="button" class="btn btn-primary d-none" data-cd-demander data-cd-sans-validation><i class="ti ti-device-floppy me-1" aria-hidden="true"></i>{{ __('Enregistrer le contrôle', 'controledepart') }}</button>{% endif %}
+         <button type="button" class="btn {{ boss ? 'btn-success' : 'btn-primary' }}" data-cd-demander {{ niveau >= 3 ? 'data-cd-validation' }}>
             <i class="ti {{ boss ? 'ti-circle-check' : (niveau >= 3 ? 'ti-send' : 'ti-device-floppy') }} me-1" aria-hidden="true"></i>{{ boss ? __('Valider', 'controledepart') : (niveau >= 3 ? __('Demander la validation', 'controledepart') : __('Enregistrer le contrôle', 'controledepart')) }}</button>
-         {% if boss %}<label class="form-check mb-0"><input type="checkbox" class="form-check-input" name="cd_collegue" value="1"><span class="form-check-label">{{ __('Faire vérifier par un collègue', 'controledepart') }}</span></label>{% endif %}
+         {% if collegue %}<label class="form-check mb-0" data-cd-validation><input type="checkbox" class="form-check-input" name="cd_collegue" value="1"><span class="form-check-label">{{ __('Faire vérifier par un collègue', 'controledepart') }}</span></label>{% endif %}
       </div>
    {% else %}
-      {% if boss %}<label class="form-check mt-2 mb-0"><input type="checkbox" class="form-check-input" name="cd_collegue" value="1"><span class="form-check-label">{{ __('Faire vérifier par un collègue', 'controledepart') }}</span></label>{% endif %}
-      {% if niveau >= 3 %}<p class="text-muted mb-0 mt-2">{{ boss ? __('« Génération du PDF » enregistre le contrôle et valide le PC.', 'controledepart') : __('« Génération du PDF » enregistre le contrôle et prévient les responsables.', 'controledepart') }}</p>{% endif %}
+      {% if collegue %}<label class="form-check mt-2 mb-0" data-cd-validation><input type="checkbox" class="form-check-input" name="cd_collegue" value="1"><span class="form-check-label">{{ __('Faire vérifier par un collègue', 'controledepart') }}</span></label>{% endif %}
+      {% if niveau >= 3 %}<p class="text-muted mb-0 mt-2" data-cd-validation>{{ boss ? __('« Génération du PDF » enregistre le contrôle et valide le PC.', 'controledepart') : __('« Génération du PDF » enregistre le contrôle et prévient les responsables.', 'controledepart') }}</p>{% endif %}
    {% endif %}
 {% endif %}
+{% if manque and niveau >= 3 and (questions or ferme or avertissement) %}
+   <div class="d-flex align-items-start gap-2 mt-3"><i class="ti ti-alert-circle mt-1" aria-hidden="true"></i><div>{{ __('Aucun responsable actif : plus personne ne peut valider un PC. Prévenir un administrateur.', 'controledepart') }}</div></div>
+{% endif %}
 {% if ferme %}
-   <div class="d-flex align-items-start gap-2 mt-3"><i class="ti ti-lock mt-1" aria-hidden="true"></i><div>{{ __('Signature fermée. Elle s\'ouvre ici dès la validation, sans recharger la page.', 'controledepart') }}</div></div>
+   <div class="d-flex align-items-start gap-2 mt-3"><i class="ti ti-lock mt-1" aria-hidden="true"></i><div>{{ autre_bon ? __('Signature fermée : le bon et le PC ne vont pas ensemble. Corriger celui qui est faux, ou demander un départ forcé à un responsable.', 'controledepart') : __('Signature fermée. Elle s\'ouvre ici dès la validation, sans recharger la page.', 'controledepart') }}</div></div>
 {% elseif deja_signe %}
    <div class="d-flex align-items-start gap-2 mt-3"><i class="ti ti-alert-triangle mt-1" aria-hidden="true"></i><div>{{ __('Le client a déjà signé sur la tablette : sa signature sera gardée, et les responsables prévenus.', 'controledepart') }}</div></div>
 {% elseif avertissement and signature %}

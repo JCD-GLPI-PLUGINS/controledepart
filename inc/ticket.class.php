@@ -14,6 +14,9 @@ class PluginControledepartTicket extends CommonGLPI
 {
     public static $rightname = 'plugin_controledepart';
 
+    /** Dernière solution refusée de la session, pour la remettre dans le formulaire. */
+    private const SOLUTION = 'controledepart_solution';
+
     public static function getTypeName($nb = 0)
     {
         return __('Contrôle départ', 'controledepart');
@@ -160,7 +163,7 @@ class PluginControledepartTicket extends CommonGLPI
      *
      * @param int|null $entities_id null : client du ticket, relu
      * @param bool     $atelier     vrai quand la personne vient de dire que le PC est à l'atelier
-     * @return int niveau, 0 sinon
+     * @return int niveau, 0 sinon. Période de transition : un PC jamais contrôlé avertit au lieu de bloquer, comme au niveau 3
      */
     public static function reponseAttendue(int $tickets_id, ?int $entities_id = null, bool $atelier = false): int
     {
@@ -172,7 +175,34 @@ class PluginControledepartTicket extends CommonGLPI
             || (countElementsInTable(PluginControledepartPassage::getTable(), ['tickets_id' => $tickets_id]) > 0 && !($atelier && self::rouvertDepuis($tickets_id)))) {
             return 0;
         }
-        return $level;
+        return $level === 4 && PluginControledepartConfig::enTransition() ? 3 : $level;
+    }
+
+    /**
+     * Numéros de série des PC d'un ticket qui n'a aucune fiche : ceux de ses rapports de RP, sinon ceux de son matériel. Un PC
+     * suivi en ce moment sur une autre fiche n'est pas repris.
+     *
+     * @return string[]
+     */
+    public static function numerosConnus(int $tickets_id): array
+    {
+        global $DB;
+
+        $found = Plugin::isPluginActive('rp') && is_callable(['PluginRpMateriel', 'getForTicket'])
+            ? array_column(PluginRpMateriel::getForTicket($tickets_id), 'serial') : [];
+        if (array_filter($found) === []) {
+            $found = array_column(iterator_to_array($DB->request([
+                'SELECT'     => 'glpi_computers.serial',
+                'FROM'       => 'glpi_computers',
+                'INNER JOIN' => ['glpi_items_tickets AS l' => ['ON' => ['l' => 'items_id', 'glpi_computers' => 'id', ['AND' => ['l.itemtype' => Computer::class]]]]],
+                'WHERE'      => ['l.tickets_id' => $tickets_id, 'glpi_computers.is_deleted' => 0],
+                'ORDER'      => 'l.id',
+            ]), false), 'serial');
+        }
+        $codes = array_unique(array_map(PluginControledepartCode::nettoyer(...), array_map('strval', $found)));
+        return array_values(array_filter($codes, static fn(string $code): bool => !PluginControledepartCode::estBidon($code)
+            && mb_strlen($code) <= PluginControledepartCode::MAX
+            && countElementsInTable(PluginControledepartPassage::getTable(), ['code_actif' => $code]) === 0));
     }
 
     /** Ticket rouvert après le départ de tous ses PC, sans fiche depuis. */
@@ -193,6 +223,37 @@ class PluginControledepartTicket extends CommonGLPI
         return $f['statut'] === 'parti' && countElementsInTable(PluginControledepartSchema::PREFIX . 'evenements', [
             'fiches_id' => $f['id'], 'action' => 'rouvert', 'date_creation' => ['>=', $f['date_sortie']],
         ]) > 0;
+    }
+
+    /** Ce PC a-t-il une fiche plus récente que celle-ci ? */
+    public static function repasse(array $f): bool
+    {
+        return countElementsInTable(PluginControledepartPassage::getTable(), ['code' => $f['code'], 'id' => ['>', $f['id']], 'NOT' => ['statut' => 'clos']]) > 0;
+    }
+
+    /**
+     * Numéros de série corrigés sur les fiches d'un ticket. Un ancien numéro qui a sa propre fiche ici est celui d'un autre PC.
+     *
+     * @return array<string,string> ancien => actuel
+     */
+    public static function numerosCorriges(int $tickets_id): array
+    {
+        global $DB;
+
+        $codes = array_column(PluginControledepartDecision::fichesDuTicket($tickets_id), 'code', 'id');
+        $found = [];
+        foreach ($codes === [] ? [] : $DB->request([
+            'SELECT' => ['fiches_id', 'donnees'],
+            'FROM'   => PluginControledepartSchema::PREFIX . 'evenements',
+            'WHERE'  => ['fiches_id' => array_keys($codes), 'action' => 'numero'],
+            'ORDER'  => 'id',
+        ]) as $row) {
+            $old = (string) (json_decode((string) $row['donnees'], true)['avant'] ?? '');
+            if ($old !== '' && !in_array($old, $codes, true)) {
+                $found[$old] = (string) $codes[$row['fiches_id']];
+            }
+        }
+        return $found;
     }
 
     // ---- Résolution et clôture ---------------------------------------------------------------------------------------
@@ -302,10 +363,32 @@ class PluginControledepartTicket extends CommonGLPI
         $why = self::obstacle($ticket->getID(), (int) $ticket->fields['entities_id']);
         if ($why !== null) {
             self::message($why, ERROR);
+            if (!Session::isCron() && Session::getLoginUserID() !== false && is_string($input['content'] ?? null)) {
+                $_SESSION[self::SOLUTION] = [$ticket->getID() => ['content' => $input['content'], 'solutiontypes_id' => (int) ($input['solutiontypes_id'] ?? 0)]];
+            }
             $solution->input = false;
             if (Session::isCron() && (int) $ticket->fields['status'] === CommonITILObject::WAITING) {
                 self::arreterResolutionAutomatique($ticket);
             }
+        }
+    }
+
+    /** Formulaire d'une nouvelle solution : ce qui la ferait refuser est dit avant d'écrire, et un texte refusé est repris. */
+    public static function formulaireSolution($params): void
+    {
+        $solution = $params['item'] ?? null;
+        $ticket   = $params['options']['item'] ?? null;
+        if (!$solution instanceof ITILSolution || !$solution->isNewItem() || !$ticket instanceof Ticket || $ticket->isNewItem() || self::chezLeClient()) {
+            return;
+        }
+        $why = in_array((int) $ticket->fields['status'], self::etatsFinis(), true) ? null : self::obstacle($ticket->getID(), (int) $ticket->fields['entities_id']);
+        if ($why !== null) {
+            echo '<div class="alert alert-info d-flex gap-2" role="status"><i class="ti ti-lock mt-1" aria-hidden="true"></i><div>' . $why . '</div></div>';
+        }
+        $kept = $_SESSION[self::SOLUTION][$ticket->getID()] ?? null;
+        if ($kept !== null && trim((string) ($solution->fields['content'] ?? '')) === '') {
+            unset($_SESSION[self::SOLUTION]);
+            $solution->fields = $kept + $solution->fields;
         }
     }
 

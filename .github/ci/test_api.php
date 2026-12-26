@@ -18,6 +18,8 @@ if (!preg_match('#^https?://#', $argv[2] ?? '')) {
 }
 require __DIR__ . '/commun.php';
 
+// Les appels passent par le serveur, qui lit ses réglages en base : les mails se mettent en file, aucun ne part d'ici.
+Config::setConfigurationValues('core', ['use_notifications' => 1, 'notifications_mailing' => 1]);
 $base     = rtrim($argv[2], '/') . '/plugins/controledepart/api/';
 $socle    = Liaison::creer("Socle atelier $suite", 'socle');
 $kiosque  = Liaison::creer("Kiosque $suite", 'kiosque');

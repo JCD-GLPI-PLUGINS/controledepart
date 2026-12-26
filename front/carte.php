@@ -78,6 +78,7 @@ try {
                     $denied();
                 }
                 PluginControledepartMoteur::executer(static fn() => PluginControledepartTicket::declarerSansMateriel($tickets_id));
+                $message = __('Aucun matériel concerné : réponse enregistrée.', 'controledepart');
                 break;
 
             default:

@@ -167,7 +167,7 @@ class PluginControledepartPassage extends CommonDBTM implements DefaultSearchReq
             'refuse'         => [__('Refusé', 'controledepart'), 'ti-circle-x', 'red'],
             'force'          => [__('Départ forcé', 'controledepart'), 'ti-alert-triangle', 'orange'],
             'parti'          => [__('Parti', 'controledepart'), 'ti-truck-delivery', 'blue'],
-            'clos'           => [__('Fermé sans départ', 'controledepart'), 'ti-archive', 'secondary'],
+            'clos'           => [__('Fermé', 'controledepart'), 'ti-archive', 'secondary'],
         ];
     }
 

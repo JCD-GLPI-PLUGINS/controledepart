@@ -40,8 +40,9 @@ class PluginControledepartPasserelle
     /**
      * Décision, sans rien écrire : pour un écran.
      *
-     * @return array{autorise:bool,avertissement:bool,message:string,niveau:int,concerne:bool,fiches:int[],bons:array<string,string>}
-     *         `concerne` : un PC suivi est en jeu ; `fiches` : lesquels ; `bons` : numéro du bon => ce qui le bloque
+     * @return array{autorise:bool,avertissement:bool,message:string,niveau:int,concerne:bool,fiches:int[],bons:array<string,string>,motifs:string[]}
+     *         `concerne` : un PC suivi est en jeu ; `fiches` : lesquels ; `bons` : numéro du bon => ce qui le bloque ;
+     *         `motifs` : raisons du blocage
      */
     public static function peutPartir(array $sujet): array
     {
@@ -125,13 +126,61 @@ class PluginControledepartPasserelle
         });
     }
 
+    // ---- PC validé, bon d'un autre -----------------------------------------------------------------------------------
+
+    /** Bons à signer du ticket de ce PC, et ceux qui lui sont rattachés, lus maintenant. */
+    private static function bonsDuPc(array $f): ?array
+    {
+        if ($f['statut'] !== 'valide' || (int) $f['niveau_applique'] < 3 || !Plugin::isPluginActive('gestion') || !is_callable(['PluginGestionDepart', 'parNumero'])) {
+            return null;
+        }
+        $bons = [];
+        foreach ((int) $f['tickets_id'] > 0 ? PluginGestionDepart::autres([(int) $f['tickets_id']]) : [] as $bon) {
+            $bons[$bon['numero']] = $bon;
+        }
+        foreach (PluginControledepartBon::pourFiche((int) $f['id']) as $line) {
+            $bons[$line['numero']] ??= $line['auto'] ? null : PluginGestionDepart::parNumero((string) $line['numero']);
+        }
+        $bons = array_values(array_filter($bons));
+        return $bons === [] ? null : self::examiner(['tickets_id' => (int) $f['tickets_id'], 'bons' => $bons, 'rapport' => false]);
+    }
+
+    /**
+     * Bons qui portent le numéro de série d'un autre PC : ils ferment la signature, et la fiche doit le dire sans attendre un
+     * envoi refusé.
+     *
+     * @return string[] numéros
+     */
+    public static function bonsDifferents(array $f): array
+    {
+        $found = array_column(array_filter(PluginControledepartBon::pourFiche((int) $f['id']), static fn(array $b): bool => $b['comparaison'] === 'different'), 'numero');
+        foreach (self::bonsDuPc($f)['parts'] ?? [] as $part) {
+            foreach (array_merge(...array_values($part['tri'])) as $one) {
+                if ($one['motif'] === 'bl_different' && (int) $one['fiche']['id'] === (int) $f['id']) {
+                    $found[] = (string) $part['bon'];
+                }
+            }
+        }
+        return array_values(array_unique($found));
+    }
+
+    /** Avant un départ forcé : ce que disent ces bons est gardé, c'est ce qui le justifie. */
+    public static function garderBonsDuPc(array $f): void
+    {
+        $seen = self::bonsDuPc($f);
+        if ($seen !== null) {
+            self::garderComparaisons($seen);
+        }
+    }
+
     // ---- Ticket ------------------------------------------------------------------------------------------------------
 
     /**
      * Où en est un ticket, pour proposer la bonne étape.
      *
      * @return array mêmes clés que peutPartir(), et `a_faire` : un contrôle reste à faire ou à refaire ; `actifs` et
-     *               `partis` : nombre de PC encore là, et partis
+     *               `partis` : nombre de PC encore là, et partis ; `constructeur` : il ne reste que des PC envoyés chez le
+     *               constructeur, rien à livrer au client
      */
     public static function etat(int $tickets_id): array
     {
@@ -139,14 +188,27 @@ class PluginControledepartPasserelle
         $result = self::conclure($seen);
         $todo   = !$result['concerne'] && $result['message'] !== '';
         foreach ($seen['fiches'] as $f) {
-            $todo = $todo || $f['statut'] === 'refuse' || ($f['statut'] === 'en_preparation' && (int) $f['niveau_applique'] >= 2 && (int) $f['liste_ok'] !== 1);
+            $todo = $todo || $f['statut'] === 'refuse' || ($f['statut'] === 'parti' && isset($seen['constructeur'][(int) $f['id']]))
+                || ($f['statut'] === 'en_preparation' && (int) $f['niveau_applique'] >= 2 && (int) $f['liste_ok'] !== 1);
         }
         $status = array_column($seen['fiches'], 'statut');
         return $result + [
-            'a_faire' => $todo,
-            'actifs'  => count(array_intersect($status, PluginControledepartPassage::ACTIFS)),
-            'partis'  => count(array_keys($status, 'parti', true)),
+            'a_faire'      => $todo,
+            'actifs'       => count(array_intersect($status, PluginControledepartPassage::ACTIFS)),
+            'partis'       => count(array_keys($status, 'parti', true)),
+            'constructeur' => $seen['constructeur'] !== [],
         ];
+    }
+
+    /**
+     * Numéros de série corrigés sur les fiches d'un ticket. Une fenêtre ouverte avant la correction, ou une signature
+     * demandée avant, porte encore l'ancien.
+     *
+     * @return array<string,string> ancien => actuel
+     */
+    public static function numeros(int $tickets_id): array
+    {
+        return PluginControledepartTicket::numerosCorriges($tickets_id);
     }
 
     // ---- Fenêtres de RP et de Gestion --------------------------------------------------------------------------------
@@ -240,12 +302,12 @@ class PluginControledepartPasserelle
      * PC en jeu, bon par bon : le message dit lequel est arrêté.
      *
      * @param bool $depart vrai pour savoir aussi quels PC partent
-     * @return array{tickets:int[],atelier:bool,concerne:bool,fiches:array<int,array>,parts:array<int,array>}
+     * @return array{tickets:int[],atelier:bool,concerne:bool,constructeur:array<int,array>,fiches:array<int,array>,parts:array<int,array>}
      */
     private static function examiner(array $sujet, bool $depart = false): array
     {
         $seen     = ['tickets' => array_values(array_unique(array_filter(array_map('intval', (array) ($sujet['tickets_id'] ?? []))))),
-                     'atelier' => !empty($sujet['atelier']), 'fiches' => [], 'parts' => []];
+                     'atelier' => !empty($sujet['atelier']), 'constructeur' => [], 'fiches' => [], 'parts' => []];
         $ofTicket = [];
         foreach ($seen['tickets'] as $tickets_id) {
             foreach (PluginControledepartDecision::fichesDuTicket($tickets_id) as $f) {
@@ -263,11 +325,21 @@ class PluginControledepartPasserelle
             $report          = true;
             $seen['parts'][] = ['bon' => null, 'surveys_id' => 0, 'fiches' => $ofTicket, 'comparaisons' => [], 'siens' => [], 'partent' => []];
         }
-        if ($depart || !$report) {
+        if ($depart || !$report || $seen['parts'][0]['bon'] !== null) {
             self::repartir($seen['parts'], $ofTicket, $report, $sujet['autres'] ?? []);
         }
         foreach ($seen['parts'] as $i => $part) {
-            $seen['parts'][$i]['tri'] = PluginControledepartDecision::trier($part['fiches'], $part['comparaisons'], (string) $part['bon']);
+            $sorted = PluginControledepartDecision::trier($part['fiches'], $part['comparaisons'], (string) $part['bon']);
+            foreach (self::retoursConstructeur($part, $report) as $id => $one) {
+                // Au niveau 1, aucun contrôle ne se fait : rien n'attend ce PC.
+                if ($one['niveau'] >= 2) {
+                    $seen['constructeur'][$id] = $one['fiche'];
+                }
+                if ($one['niveau'] >= 3) {
+                    $sorted[$one['autorise'] ? 'avertis' : 'bloquants'][] = $one;
+                }
+            }
+            $seen['parts'][$i]['tri'] = $sorted;
             $seen['fiches'] += $part['fiches'];
         }
         $seen['concerne'] = array_filter($seen['fiches'], static fn(array $f): bool => $f['statut'] !== 'clos') !== [];
@@ -275,10 +347,46 @@ class PluginControledepartPasserelle
     }
 
     /**
+     * PC envoyés chez le constructeur, quand il n'y en a pas d'autre à remettre : le client signe pour leur retour, qui n'a
+     * pas été contrôlé. S'il reste un autre PC, c'est lui que le client prend, et ceux-là ne le gênent pas. Un bon signé seul
+     * qui ne les nomme pas (toner, prêt) n'est pas le leur.
+     *
+     * @return array<int,array> fiche => décision
+     */
+    private static function retoursConstructeur(array $part, bool $report): array
+    {
+        // Les PC que le bon nomme, et tous ceux du ticket quand le rapport d'intervention est signé avec.
+        $groups = [array_intersect_key($part['fiches'], array_flip($part['siens']))];
+        if ($report) {
+            $groups[] = $part['fiches'];
+        }
+        $sent = [];
+        foreach ($groups as $rows) {
+            $maker  = array_filter($rows, PluginControledepartDecision::envoyeConstructeur(...));
+            $others = array_filter(array_diff_key($rows, $maker), static fn(array $f): bool => in_array($f['statut'], PluginControledepartPassage::ACTIFS, true));
+            $sent  += $others === [] ? $maker : [];
+        }
+        $found = [];
+        foreach ($sent as $id => $f) {
+            $gone = $f['statut'] === 'parti';
+            if (!PluginControledepartConfig::typeConcerne((string) $f['type_appareil'])
+                || ($gone && (!PluginControledepartTicket::estOuvert((int) $f['tickets_id']) || PluginControledepartTicket::repasse($f)))) {
+                continue;
+            }
+            $level      = $gone ? PluginControledepartConfig::niveau((string) $f['origine'], $f['client_connu'] ? (int) $f['entities_id'] : null) : (int) $f['niveau_applique'];
+            $found[$id] = ['autorise' => $level <= 3, 'avertissement' => $level === 3, 'motif' => 'retour_constructeur',
+                           'message' => PluginControledepartDecision::pourFiche($f)['message'], 'niveau' => $level, 'fiche' => $f];
+        }
+        return $found;
+    }
+
+    /**
      * Trois PC, trois bons, un PC pas validé : seul son bon attend. Chaque PC du ticket suit le bon qui le porte ; porté par
      * aucun, il compte pour tous les bons, car rien ne dit qu'il reste là.
      *
-     * Avec le rapport d'intervention, tous les PC du ticket comptent. Tous partent, sauf ceux d'un bon pas encore signé.
+     * Le rapport d'intervention seul parle de tous les PC du ticket. Signé avec des bons, il ne compte plus ceux qui ont un
+     * autre bon : ils partiront avec lui. Tous partent, sauf ceux d'un bon pas encore signé, et ceux qui attendent d'aller
+     * chez le constructeur quand le client en prend un autre.
      *
      * @param array|callable $autres bons du ticket pas encore signés, lus seulement s'ils peuvent changer la réponse
      */
@@ -325,12 +433,14 @@ class PluginControledepartPasserelle
                 }
             }
         }
+        $maker = array_filter($here, PluginControledepartDecision::chezConstructeur(...));
+        $maker = !$report || count($maker) < count($here) ? $maker : [];
         foreach ($parts as $i => $part) {
             foreach (array_diff(array_keys($here), $part['siens']) as $id) {
                 $elsewhere = array_diff_key($owner[$id] ?? [], [(string) $part['bon'] => true]) !== [];
-                if ($elsewhere && !$report) {
+                if ($elsewhere && (!$report || $part['bon'] !== null)) {
                     unset($parts[$i]['fiches'][$id]);
-                } elseif (!$elsewhere && ($report ? $i === 0 : $part['siens'] === [])) {
+                } elseif (!$elsewhere && !isset($maker[$id]) && ($report ? $i === 0 : $part['siens'] === [])) {
                     $parts[$i]['partent'][] = $id;
                 }
             }
@@ -347,8 +457,9 @@ class PluginControledepartPasserelle
         $rows   = $linked + $ofTicket;
         $entity = (int) ($bon['entities_id'] ?? 0);
         $active = static fn(array $f): bool => in_array($f['statut'], PluginControledepartPassage::ACTIFS, true);
+        $useful = static fn(array $f): bool => $active($f) || PluginControledepartDecision::envoyeConstructeur($f);
         $text   = '';
-        if (isset($bon['texte']) && (array_filter($rows, $active) !== []
+        if (isset($bon['texte']) && (array_filter($rows, $useful) !== []
             || countElementsInTable(PluginControledepartPassage::getTable(), ['statut' => PluginControledepartPassage::ACTIFS, 'OR' => ['entities_id' => $entity, 'client_connu' => 0]]) > 0)) {
             $text = self::texte($bon['texte']);
         }
@@ -446,7 +557,7 @@ class PluginControledepartPasserelle
     private static function conclure(array $seen): array
     {
         $result = ['autorise' => true, 'avertissement' => false, 'message' => '', 'niveau' => 1, 'concerne' => $seen['concerne'],
-                   'fiches' => array_keys($seen['fiches']), 'bons' => []];
+                   'fiches' => array_keys($seen['fiches']), 'bons' => [], 'motifs' => []];
         $block  = [];
         $warn   = [];
         foreach ($seen['fiches'] as $f) {
@@ -457,6 +568,7 @@ class PluginControledepartPasserelle
         foreach ($seen['parts'] as $part) {
             foreach ($part['tri']['bloquants'] as $one) {
                 $block[$one['message']] = true;
+                $result['motifs'][]     = $one['motif'];
                 if ($part['bon'] !== null) {
                     $result['bons'][$part['bon']] = trim(($result['bons'][$part['bon']] ?? '') . ' ' . $one['message']);
                 }
@@ -471,7 +583,7 @@ class PluginControledepartPasserelle
             $missing === 4 ? $block[$text] = true : $warn[$text] = true;
         }
         if ($block !== []) {
-            return ['autorise' => false, 'message' => implode(' ', array_keys($block))] + $result;
+            return ['autorise' => false, 'message' => implode(' ', array_keys($block)), 'motifs' => array_values(array_unique($result['motifs']))] + $result;
         }
         return ['avertissement' => $warn !== [], 'message' => implode(' ', array_keys($warn))] + $result;
     }

@@ -68,6 +68,8 @@ function plugin_init_controledepart(): void
         return;
     }
 
+    $PLUGIN_HOOKS[Hooks::PRE_ITEM_FORM][$key] = [PluginControledepartTicket::class, 'formulaireSolution'];
+
     PluginControledepartProfile::ensureSessionRights();
     Plugin::registerClass(PluginControledepartProfile::class, ['addtabon' => Profile::class]);
     Plugin::registerClass(PluginControledepartTicket::class, ['addtabon' => Ticket::class]);

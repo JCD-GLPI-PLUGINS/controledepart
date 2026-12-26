@@ -38,7 +38,7 @@ $client  = static function (string $value) use ($refuse): int {
 /** PC d'un lot visés par l'action : la personne a le droit de les voir tous, ou rien ne se fait. Un PC déjà parti ne gêne pas. */
 $du_lot = static fn(int $id, array $statuts = PluginControledepartPassage::ACTIFS): array => array_map(
     static fn(array $f): int => (int) $fiche((int) $f['id'])['id'],
-    array_values(array_filter(PluginControledepartMoteur::fichesDuLot((int) $lot($id)['id']), static fn(array $f): bool => in_array($f['statut'], $statuts, true)))
+    array_values(array_filter(PluginControledepartDecision::actuelles(PluginControledepartMoteur::fichesDuLot((int) $lot($id)['id'])), static fn(array $f): bool => in_array($f['statut'], $statuts, true)))
 );
 
 $message = '';
@@ -59,17 +59,28 @@ try {
             break;
 
         case 'refuser':
-            $f = $fiche($int('fiches_id'));
-            if ($f['origine'] !== 'sav' && (int) $f['plugin_controledepart_lots_id'] > 0) {
-                // Tout le lot est refusé avec lui.
-                $du_lot((int) $f['plugin_controledepart_lots_id'], ['a_verifier']);
-            }
+            $f   = $fiche($int('fiches_id'));
+            // Tout le lot est refusé avec lui.
+            $ids = $f['origine'] !== 'sav' && (int) $f['plugin_controledepart_lots_id'] > 0
+                ? $du_lot((int) $f['plugin_controledepart_lots_id'], ['a_verifier'])
+                : [(int) $f['id']];
             $count   = PluginControledepartMoteur::refuser($int('fiches_id'), $int('motifs_id'), $text('precision'));
             $message = sprintf(_n('%d PC refusé, à recontrôler.', '%d PC refusés, à recontrôler.', $count, 'controledepart'), $count);
+            $unknown = PluginControledepartMoteur::sansCompte($ids);
+            if ($unknown !== []) {
+                $message .= ' ' . sprintf(__('Aucun mail pour %s : ce nom n\'est relié à aucun compte GLPI. Prévenir la personne directement.', 'controledepart'), implode(', ', $unknown));
+            }
             break;
 
         case 'forcer':
-            $ids     = $int('lots_id') > 0 ? $du_lot($int('lots_id')) : [(int) $fiche($int('fiches_id'))['id']];
+            if ($int('lots_id') > 0) {
+                $ids = $du_lot($int('lots_id'));
+            } else {
+                $f   = $fiche($int('fiches_id'));
+                $ids = [(int) $f['id']];
+                PluginControledepartResponsable::exiger();
+                PluginControledepartPasserelle::garderBonsDuPc(PluginControledepartMoteur::fiche($ids[0]));
+            }
             $count   = PluginControledepartMoteur::forcer($ids, $text('motif'), $text('precision'));
             $message = sprintf(_n('Départ forcé pour %d PC.', 'Départ forcé pour %d PC.', $count, 'controledepart'), $count);
             break;
@@ -112,13 +123,19 @@ try {
             if (!in_array($text('mode'), ['technicien', 'transporteur'], true)) {
                 throw new PluginControledepartRefus(__('Indiquer comment le PC est parti.', 'controledepart'));
             }
+            // Lu avant le verrou : un PDF peut être long à lire.
+            $wrong = PluginControledepartPasserelle::bonsDifferents(PluginControledepartMoteur::fiche((int) $f['id']));
             // Relu sous le verrou : la validation a pu être annulée depuis l'affichage.
-            PluginControledepartMoteur::executer(static function () use ($f, $text): void {
+            PluginControledepartMoteur::executer(static function () use ($f, $text, $wrong): void {
                 $now = PluginControledepartDecision::pourFiche(PluginControledepartMoteur::fiche((int) $f['id']));
-                if (!$now['autorise']) {
+                if ($wrong !== [] && $now['motif'] === 'valide') {
+                    // Validé, mais son bon porte le numéro d'un autre PC : même règle que pour une signature.
+                    $now = PluginControledepartDecision::avecBon(PluginControledepartMoteur::fiche((int) $f['id']), 'different', implode(', ', $wrong));
+                }
+                if (!$now['autorise'] || ($f['type_sortie'] === 'envoi_constructeur' && $text('mode') !== 'transporteur' && $now['niveau'] >= 3)) {
                     throw new PluginControledepartRefus($now['message']);
                 }
-                PluginControledepartMoteur::enregistrerSortie([(int) $f['id']], ['source' => 'glpi', 'mode' => $text('mode')]);
+                PluginControledepartMoteur::enregistrerSortie([(int) $f['id']], ['source' => 'glpi', 'mode' => $text('mode')], [(int) $f['id'] => $now]);
             });
             $message = __('Départ enregistré.', 'controledepart');
             break;
@@ -164,12 +181,14 @@ try {
         case 'bon_ajouter':
             $correct();
             $f   = $fiche($int('fiches_id'));
-            $ids = !empty($_POST['tout_le_lot']) && (int) $f['plugin_controledepart_lots_id'] > 0 ? $du_lot((int) $f['plugin_controledepart_lots_id']) : [(int) $f['id']];
+            // Un bon arrive parfois après le départ : les PC partis le prennent aussi.
+            $ids = !empty($_POST['tout_le_lot']) && (int) $f['plugin_controledepart_lots_id'] > 0
+                ? array_unique([(int) $f['id'], ...$du_lot((int) $f['plugin_controledepart_lots_id'], [...PluginControledepartPassage::ACTIFS, 'parti'])]) : [(int) $f['id']];
             if (mb_strlen($text('numero')) > PluginControledepartBon::MAX) {
                 throw new PluginControledepartRefus(sprintf(__('Indiquer le numéro du bon de livraison (%d caractères au plus).', 'controledepart'), PluginControledepartBon::MAX));
             }
             PluginControledepartBon::rattacher($ids, $text('numero'));
-            $message = __('Bon de livraison rattaché.', 'controledepart');
+            $message = sprintf(_n('Bon de livraison rattaché à %d PC.', 'Bon de livraison rattaché à %d PC.', count($ids), 'controledepart'), count($ids));
             break;
 
         case 'bon_retirer':
@@ -218,6 +237,7 @@ try {
                 $refuse();
             }
             PluginControledepartTicket::declarerSansMateriel($int('tickets_id'));
+            $message = __('Aucun matériel concerné : réponse enregistrée.', 'controledepart');
             break;
 
         case 'sans_materiel_annuler':

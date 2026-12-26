@@ -32,11 +32,21 @@ class PluginControledepartFeuille
         return $size !== false && isset(self::LOGO_TYPES[$size[2]]) ? 'data:' . $size['mime'] . ';base64,' . base64_encode((string) file_get_contents($path)) : '';
     }
 
+    /** Logo retiré ou remplacé, plugin désinstallé : son document ne reste pas dans GLPI, sauf s'il sert ailleurs. */
+    public static function effacerLogo(): void
+    {
+        $id = (int) PluginControledepartConfig::get('feuille_logo');
+        PluginControledepartConfig::set(['feuille_logo' => 0]);
+        if ($id > 0 && countElementsInTable('glpi_documents_items', ['documents_id' => $id]) === 0) {
+            (new Document())->delete(['id' => $id], true);
+        }
+    }
+
     /** @return string[] erreurs */
     public static function enregistrerLogo(array $post): array
     {
         if (!empty($post['logo_retirer'])) {
-            PluginControledepartConfig::set(['feuille_logo' => 0]);
+            self::effacerLogo();
         }
         $file = $_FILES['logo'] ?? null;
         if (!is_array($file) || !is_string($file['tmp_name'] ?? null) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
@@ -54,6 +64,7 @@ class PluginControledepartFeuille
         if ($id <= 0) {
             return [__('GLPI n\'accepte pas ce type d\'image. Choisir une autre image, ou autoriser ce type dans Configuration › Intitulés › Types de document.', 'controledepart')];
         }
+        self::effacerLogo();
         PluginControledepartConfig::set(['feuille_logo' => $id]);
         return [];
     }

@@ -10,7 +10,7 @@
       {% set champ = id ~ '_' ~ point.code %}
       {% set lue = saisie[point.code] ?? {} %}
       {% set choix = lue.reponse ?? '' %}
-      <div class="py-2 border-bottom" data-cd-point>
+      <div class="py-2 border-bottom" data-cd-point {{ point.obligatoire ? 'data-cd-obligatoire' }}>
          <div class="d-flex flex-wrap align-items-center gap-2">
             <div class="flex-fill" id="{{ champ }}_titre">
                {{ point.libelle }}{% if not point.obligatoire %} <span class="text-muted">{{ __('(facultatif)', 'controledepart') }}</span>{% endif %}
@@ -81,18 +81,23 @@
    </div>
 {% endmacro %}
 
-{# Tableau de PC. #}
-{% macro pcs(fiches) %}
+{% macro sans_responsable() %}
+   {{ _self.alerte('danger', 'ti-alert-circle', __('Aucun responsable actif : plus personne ne peut valider un PC. Demander à un administrateur d\'en choisir dans la configuration de Contrôle départ.', 'controledepart')) }}
+{% endmacro %}
+
+{# Tableau de PC. Le client n'est montré que s'il aide à choisir. #}
+{% macro pcs(fiches, client = false) %}
    <div class="table-responsive">
       <table class="table table-vcenter card-table">
          <thead><tr>
-            <th>{{ __('Numéro de série', 'controledepart') }}</th><th>{{ __('Modèle', 'controledepart') }}</th><th>{{ __('État', 'controledepart') }}</th>
+            <th>{{ __('Numéro de série', 'controledepart') }}</th>{% if client %}<th>{{ __('Client', 'controledepart') }}</th>{% endif %}<th>{{ __('Modèle', 'controledepart') }}</th><th>{{ __('État', 'controledepart') }}</th>
             <th>{{ __('Préparé par', 'controledepart') }}</th><th>{{ __('Détail', 'controledepart') }}</th>
          </tr></thead>
          <tbody>
             {% for f in fiches %}
                <tr>
                   <td><a href="{{ f.url }}">{{ f.code }}</a></td>
+                  {% if client %}<td>{{ f.client }}</td>{% endif %}
                   <td>{{ (f.marque ~ ' ' ~ f.modele)|trim }}</td>
                   <td>{{ f.badge|raw }}</td>
                   <td>{{ f.tech_nom }}</td>

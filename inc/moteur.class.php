@@ -30,6 +30,12 @@ class PluginControledepartMoteur
     /** @var array<int,true> tickets dont un PC a changé d'état */
     private static array $tickets = [];
 
+    /** Numéros corrigés, par ticket : ancien => nouveau. */
+    private static array $numeros = [];
+
+    /** @var array<int,int> tickets fusionnés : ancien => gardé */
+    private static array $fusions = [];
+
     /** @var array<int,true> PC sans lot dont la demande de validation part en fin d'action */
     private static array $seuls = [];
 
@@ -59,6 +65,8 @@ class PluginControledepartMoteur
         self::$lots    = [];
         self::$tirages = [];
         self::$tickets = [];
+        self::$numeros = [];
+        self::$fusions = [];
         self::$seuls   = [];
         self::$apres   = [];
         try {
@@ -82,13 +90,15 @@ class PluginControledepartMoteur
             $DB->doQuery("SELECT RELEASE_LOCK($lock)");
         }
 
-        [$after, $tickets, self::$apres, self::$tickets] = [self::$apres, array_keys(self::$tickets), [], []];
+        [$after, $tickets, $numbers, $merged] = [self::$apres, array_keys(self::$tickets), self::$numeros, self::$fusions];
+        [self::$apres, self::$tickets, self::$numeros, self::$fusions] = [[], [], [], []];
         foreach ($after as $callback) {
             self::sansErreur($callback);
         }
-        // Les autres plugins peuvent suivre un ticket : RP crée la tâche de livraison quand tout est autorisé.
+        // Les autres plugins peuvent suivre un ticket : RP crée la tâche de livraison quand tout est autorisé, corrige le numéro
+        // d'un PC dans sa liste des matériels, et reporte une livraison qui attend sur le ticket gardé par une fusion.
         foreach ($tickets as $tickets_id) {
-            self::sansErreur(static fn() => Plugin::doHook('controledepart_ticket', ['tickets_id' => $tickets_id]));
+            self::sansErreur(static fn() => Plugin::doHook('controledepart_ticket', ['tickets_id' => $tickets_id, 'numeros' => $numbers[$tickets_id] ?? [], 'vers' => $merged[$tickets_id] ?? 0]));
         }
         return $result;
     }
@@ -394,9 +404,9 @@ class PluginControledepartMoteur
             $f = null;
         } else {
             if (PluginControledepartCode::estBidon($code)) {
-                throw new PluginControledepartRefus($code === ''
+                throw new PluginControledepartRefus(($c['source'] ?? '') === 'rapport' && $code !== '' ? PluginControledepartCarte::fauxNumero($raw) : ($code === ''
                     ? __('Scanner ou taper le numéro de série. Si le PC n\'en a pas, choisir « PC sans numéro ».', 'controledepart')
-                    : sprintf(__('« %s » n\'est pas un vrai numéro de série. Relire l\'étiquette, ou choisir « PC sans numéro ».', 'controledepart'), $raw));
+                    : sprintf(__('« %s » n\'est pas un vrai numéro de série. Relire l\'étiquette, ou choisir « PC sans numéro ».', 'controledepart'), $raw)));
             }
             if (mb_strlen($code) > PluginControledepartCode::MAX) {
                 throw new PluginControledepartRefus(sprintf(__('Ce numéro dépasse %d caractères. Relire l\'étiquette.', 'controledepart'), PluginControledepartCode::MAX));
@@ -546,7 +556,7 @@ class PluginControledepartMoteur
             $changes[] = sprintf(__('ticket %d', 'controledepart'), $c['tickets_id']);
         }
         foreach (['marque', 'modele'] as $field) {
-            if (isset($c[$field]) && trim((string) $c[$field]) !== '') {
+            if (isset($c[$field]) && (trim((string) $c[$field]) !== '' || !empty($c['vider']))) {
                 $values[$field] = mb_substr(trim((string) $c[$field]), 0, 255);
             }
         }
@@ -1237,6 +1247,22 @@ class PluginControledepartMoteur
         });
     }
 
+    /**
+     * Noms des techniciens que GLPI ne connaît pas (outil relié sans compte associé) : aucun mail ne peut leur parvenir.
+     *
+     * @param int[] $ids
+     * @return string[]
+     */
+    public static function sansCompte(array $ids): array
+    {
+        global $DB;
+        $names = $ids === [] ? [] : array_column(iterator_to_array($DB->request([
+            'SELECT' => 'tech_nom', 'DISTINCT' => true, 'FROM' => PluginControledepartPassage::getTable(),
+            'WHERE'  => ['id' => $ids, 'users_id_tech' => 0, 'NOT' => ['tech_nom' => '']], 'ORDER' => 'tech_nom',
+        ]), false), 'tech_nom');
+        return array_map('strval', $names);
+    }
+
     private static function cloreTirages(int $lots_id, string $name): void
     {
         global $DB;
@@ -1302,7 +1328,10 @@ class PluginControledepartMoteur
         });
     }
 
-    /** Ferme une fiche sans départ : PC installé sur place, mis au rebut, fiche créée par erreur… */
+    /**
+     * Ferme une fiche sans départ : PC installé sur place, mis au rebut, fiche créée par erreur… Ou celle d'un PC parti chez
+     * le constructeur qui ne reviendra pas : son départ reste noté.
+     */
     public static function clore(int $fiches_id, string $motif): void
     {
         PluginControledepartResponsable::exiger();
@@ -1311,8 +1340,11 @@ class PluginControledepartMoteur
             throw new PluginControledepartRefus(__('Indiquer pourquoi la fiche est fermée.', 'controledepart'));
         }
         self::executer(static function () use ($fiches_id, $motif): void {
-            $f = self::fiche($fiches_id);
-            self::exigerActive($f);
+            $f    = self::fiche($fiches_id);
+            $gone = $f['statut'] === 'parti' && PluginControledepartDecision::envoyeConstructeur($f);
+            if (!$gone) {
+                self::exigerActive($f);
+            }
             self::changerStatut($f, 'clos', ['cloture_motif' => $motif]);
             if ((int) $f['plugin_controledepart_lots_id'] > 0) {
                 self::unDeMoins((int) $f['plugin_controledepart_lots_id'], (string) $f['code']);
@@ -1444,7 +1476,8 @@ class PluginControledepartMoteur
                 // Le client d'un SAV est celui du ticket.
                 unset($values['entities_id'], $values['commande']);
             }
-            self::majDossier($f, $values);
+            // Une personne qui vide la marque ou le modèle les retire. Un outil relié qui ne les donne pas n'y touche pas.
+            self::majDossier($f, $values + ['vider' => true]);
         });
     }
 
@@ -1560,6 +1593,7 @@ class PluginControledepartMoteur
             $DB->update(self::table('controles'), ['en_vigueur' => 0], ['fiches_id' => $f['id'], 'source' => 'socle']);
             $DB->update(self::table('bons'), ['comparaison' => ''], ['fiches_id' => $f['id']]);
             self::noter($f, 'numero', sprintf(__('%1$s devient %2$s', 'controledepart'), $old, $code), ['avant' => $old]);
+            self::$numeros[(int) $f['tickets_id']][$old] = $code;
             self::reprendre($f, __('Numéro de série modifié', 'controledepart'));
         });
     }
@@ -1654,13 +1688,15 @@ class PluginControledepartMoteur
         ];
     }
 
-    /** Un PC jamais contrôlé vient de partir : une fiche est créée pour que son départ se voie. */
-    private static function partiSansControle(array $f, int $level, bool $free, string $message, array $context): array
+    /** Des PC jamais contrôlés viennent de partir : une fiche est créée pour que leur départ se voie. */
+    private static function partiSansControle(array $rows, int $level, bool $free, string $message, array $context): array
     {
-        self::ecrire($f, ['niveau' => $level, 'niveau_applique' => $level]);
-        return self::enregistrerSortie([(int) $f['id']], $context, [(int) $f['id'] => [
-            'autorise' => $free, 'avertissement' => $free, 'motif' => 'inconnu', 'message' => $message, 'niveau' => $level,
-        ]]);
+        $decisions = [];
+        foreach ($rows as $f) {
+            self::ecrire($f, ['niveau' => $level, 'niveau_applique' => $level]);
+            $decisions[(int) $f['id']] = ['autorise' => $free, 'avertissement' => $free, 'motif' => 'inconnu', 'message' => $message, 'niveau' => $level];
+        }
+        return self::enregistrerSortie(array_keys($decisions), $context, $decisions);
     }
 
     /**
@@ -1717,8 +1753,10 @@ class PluginControledepartMoteur
             $ticket     = $tickets_id > 0 && PluginControledepartTicket::reponseAttendue($tickets_id, null, true) > 0
                 ? $DB->request(['SELECT' => 'entities_id', 'FROM' => 'glpi_tickets', 'WHERE' => ['id' => $tickets_id]])->current() : null;
             if ($ticket !== null) {
-                $f    = self::creer([], 'sav', $tickets_id, (int) $ticket['entities_id'], PluginControledepartCode::nouveauNumero(), '');
-                $gone = self::partiSansControle($f, (int) $data['niveau'], $data['niveau'] <= 3, __('Aucun contrôle fait pour ce ticket d\'atelier.', 'controledepart'), $data['contexte']);
+                $codes = PluginControledepartTicket::numerosConnus($tickets_id);
+                $rows  = array_map(static fn(string $code): array => self::creer([], 'sav', $tickets_id, (int) $ticket['entities_id'], $code, $code), $codes)
+                    ?: [self::creer([], 'sav', $tickets_id, (int) $ticket['entities_id'], PluginControledepartCode::nouveauNumero(), '')];
+                $gone  = self::partiSansControle($rows, (int) $data['niveau'], $data['niveau'] <= 3, __('Aucun contrôle fait pour ce ticket d\'atelier.', 'controledepart'), $data['contexte']);
                 foreach ($gone as $key => $ids) {
                     $result[$key] = array_merge($result[$key], $ids);
                 }
@@ -1783,7 +1821,7 @@ class PluginControledepartMoteur
             $statut = in_array($f['statut_avant'], PluginControledepartPassage::ACTIFS, true) ? $f['statut_avant'] : 'en_preparation';
             // La règle du moment s'applique : le réglage a pu changer pendant le trajet.
             $level  = min((int) $f['niveau'], PluginControledepartConfig::niveau((string) $f['origine'], $f['client_connu'] ? (int) $f['entities_id'] : null));
-            self::changerStatut($f, $statut, ['code_actif' => $f['code'], 'statut_avant' => '', 'date_sortie' => null, 'sortie_mode' => '', 'depart_non_controle' => 0,
+            self::changerStatut($f, $statut, ['code_actif' => $f['code'], 'statut_avant' => '', 'date_sortie' => null, 'sortie_mode' => '', 'depart_non_controle' => 0, 'aurait_bloque' => 0,
                                               'niveau_applique' => $level, 'auto_valide' => $f['auto_valide'], 'date_demande' => null]);
             $DB->update(self::table('sorties'), ['annulee' => 1], ['fiches_id' => $fiches_id, 'annulee' => 0]);
             self::noter($f, 'retour', $raison);
@@ -2424,7 +2462,7 @@ class PluginControledepartMoteur
             PluginControledepartBon::rattacher([(int) $f['id']], $bon['numero'], (int) $bon['surveys_id']);
         }
         $free   = $level === 3 || PluginControledepartConfig::enTransition();
-        $result = self::partiSansControle($f, $level, $free, __('Aucun contrôle connu pour ce PC.', 'controledepart'), $context);
+        $result = self::partiSansControle([$f], $level, $free, __('Aucun contrôle connu pour ce PC.', 'controledepart'), $context);
         return ['enregistres' => $result['partis'], 'alertes' => $result['non_autorises']];
     }
 
@@ -2492,6 +2530,7 @@ class PluginControledepartMoteur
             return;
         }
         self::executer(static function () use ($DB, $tickets_id, $garde, $target): void {
+            self::$fusions[$tickets_id] = $garde;
             foreach (iterator_to_array($DB->request(['FROM' => self::table('passages'), 'WHERE' => ['tickets_id' => $tickets_id], 'ORDER' => 'id']), false) as $f) {
                 self::ecrire($f, ['tickets_id' => $garde]);
                 if (in_array($f['statut'], PluginControledepartPassage::ACTIFS, true)) {

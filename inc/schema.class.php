@@ -391,13 +391,18 @@ class PluginControledepartSchema
     {
         global $DB;
 
+        PluginControledepartFeuille::effacerLogo();
         $DB->doQuery('DROP VIEW IF EXISTS `' . self::PREFIX . 'averifiers`');
         foreach (array_keys(self::tables()) as $name) {
             $DB->doQuery('DROP TABLE IF EXISTS `' . self::PREFIX . $name . '`');
         }
         $DB->delete('glpi_configs', ['context' => PluginControledepartConfig::CONTEXT]);
         $types = [PluginControledepartPassage::class, PluginControledepartAverifier::class, PluginControledepartLot::class];
-        foreach (['glpi_displaypreferences', 'glpi_savedsearches', 'glpi_documents_items', 'glpi_logs', 'glpi_queuednotifications'] as $table) {
+        foreach ($DB->request(['SELECT' => 'id', 'FROM' => 'glpi_savedsearches', 'WHERE' => ['itemtype' => $types]]) as $row) {
+            // Par GLPI : l'alerte et le choix « par défaut » de chaque personne partent avec elle.
+            (new SavedSearch())->delete(['id' => $row['id']], true);
+        }
+        foreach (['glpi_displaypreferences', 'glpi_documents_items', 'glpi_logs', 'glpi_queuednotifications'] as $table) {
             $DB->delete($table, ['itemtype' => $types]);
         }
         $DB->delete('glpi_crontasks', ['itemtype' => PluginControledepartRelance::class]);

@@ -256,6 +256,16 @@ $parties['responsable'] = static function () use ($num, $neuf, $sav, $ticket, $c
     $DB->update('glpi_users', ['is_active' => 1], ['id' => $respA]);
     $admin();
     Responsable::enregistrerRemplacants([]);
+    $others = array_values(array_diff(Responsable::liste(), [$respA]));
+    $login('responsable.a');
+    Essais::vrai($others !== [] && Responsable::aCollegue(), 'deux responsables : un collègue peut vérifier');
+    $DB->update('glpi_users', ['is_active' => 0], ['id' => $others]);
+    Essais::vrai(!Responsable::aCollegue() && Responsable::est(), 'société avec une seule personne : pas de collègue proposé');
+    $DB->update('glpi_users', ['is_active' => 0], ['id' => $respA]);
+    Essais::vrai(PluginControledepartEcran::fiche($lire($h))['manque'] === true, 'plus aucun responsable actif : la fiche le dit');
+    $DB->update('glpi_users', ['is_active' => 1], ['id' => [$respA, ...$others]]);
+    Essais::vrai(PluginControledepartEcran::fiche($lire($h))['manque'] === false, '… et ne le dit plus ensuite');
+    $admin();
 
     // Rien ne passe par les chemins ordinaires de GLPI.
     $_SESSION['MESSAGE_AFTER_REDIRECT'] = [];
@@ -801,8 +811,15 @@ $parties['tickets2'] = static function () use ($num, $sav, $ticket, $client, $au
     [$a, $b] = [$ticket($client), $ticket($client)];
     $f       = $sav($num('A'), $a);
     $status  = [];
+    $recu    = [];
+    $GLOBALS['PLUGIN_HOOKS']['controledepart_ticket']['controledepart'] = static function (array $data) use (&$recu): void {
+        $recu[$data['tickets_id']] = $data['vers'];
+    };
     Ticket::merge($b, [$a], $status, ['link_type' => 0, 'append_actors' => [], 'followups' => false, 'tasks' => false, 'documents' => false]);
     Essais::egal([0 => $b, 1 => 1], [(int) $lire($f)['tickets_id'], countElementsInTable('glpi_tickets', ['id' => $a, 'is_deleted' => 1])], 'tickets fusionnés : la fiche passe sur le ticket gardé');
+    unset($GLOBALS['PLUGIN_HOOKS']['controledepart_ticket']['controledepart']);
+    ksort($recu);
+    Essais::egal([$a => $b, $b => 0], $recu, '… les autres plugins savent dans quel ticket');
     $message();
     Essais::vrai(!(new Ticket())->update(['id' => $b, 'status' => Ticket::SOLVED]) && $statut($b) !== Ticket::SOLVED, 'le ticket gardé est bloqué à son tour');
     Essais::egal('T|' . $b, Moteur::lot((int) $lire($f)['plugin_controledepart_lots_id'])['cle'], 'lot du ticket gardé');
@@ -1043,7 +1060,23 @@ $parties['facade'] = static function () use ($num, $sav, $neuf, $ticket, $client
     [$a, $c] = [$sav($num('A'), $t), $sav($num('C'), $t)];
     $sortie(['tickets_id' => $t, 'bons' => [$bon($serie($a['code']))], 'autres' => static fn(): array => [$bon($serie($c['code']))], 'rapport' => true]);
     Essais::egal(['parti', 'a_verifier'], [$etat($a), $etat($c)], 'rapport et bon : le PC d\'un bon pas signé reste');
-    Essais::vrai(countElementsInTable($prefix . 'evenements', ['fiches_id' => $c['id'], 'action' => 'non_controle']) === 1, 'il aurait dû arrêter la signature : trace');
+    Essais::egal(0, countElementsInTable($prefix . 'evenements', ['fiches_id' => $c['id'], 'action' => 'non_controle']), '… il n\'arrête pas la signature : aucune alerte');
+
+    // Rapport et bons : décocher le bon d'un PC pas validé fait signer les autres. Le rapport seul parle de tous les PC.
+    $t = $ticket($client);
+    [$a, $b, $c] = [$sav($num('A'), $t), $sav($num('B'), $t), $sav($num('C'), $t)];
+    $valide($a);
+    $valide($b);
+    [$ba, $bb, $bc] = [$bon($serie($a['code'])), $bon($serie($b['code'])), $bon($serie($c['code']))];
+    $tous = ['tickets_id' => $t, 'bons' => [$ba, $bb, $bc], 'rapport' => true];
+    $d    = $avant($tous);
+    Essais::egal([false, [$bc['numero']]], [$d['autorise'], array_keys($d['bons'])], 'rapport et trois bons : un seul bon en cause');
+    $deux = ['tickets_id' => $t, 'bons' => [$ba, $bb], 'autres' => static fn(): array => [$bc], 'rapport' => true];
+    $d    = $avant($deux);
+    Essais::vrai($d['autorise'], '… décoché, les deux autres se signent avec le rapport', $d['message']);
+    $sortie($deux);
+    Essais::egal(['parti', 'parti', 'a_verifier'], [$etat($a), $etat($b), $etat($c)], '… et partent, le troisième reste');
+    Essais::vrai(!$avant(['tickets_id' => $t, 'autres' => [$bc]])['autorise'] && !$avant($seul($t, [$bc]))['autorise'], '… son bon, ou le rapport seul, l\'attend toujours');
 
     // Nom de bon très long.
     $long = 'BON ' . str_repeat('X', 180) . $suite;
@@ -1115,6 +1148,464 @@ $parties['facade'] = static function () use ($num, $sav, $neuf, $ticket, $client
     $t = $ticket($client);
     $a = $sav($num('S'), $t);
     Essais::egal([true, false], [PluginControledepartCarte::donnees($t, 'rapport', [])['ferme'], PluginControledepartCarte::donnees($t, 'rapport', ['signature' => false])['ferme']], 'rapport sans signature : rien n\'est fermé');
+};
+
+// ---- Phrases affichées -------------------------------------------------------------------------------------------------
+
+$parties['phrases'] = static function () use ($num, $neuf, $sav, $ticket, $client, $niveaux, $login, $lire, $ok): void {
+    $niveaux(4, 4);
+    $login('technicien.a');
+    $dit = static fn(array $f): string => Decision::pourFiche($lire($f))['message'];
+    $un  = static fn(string $usage): array => $ok($usage, 'portable', [array_key_first($ok($usage)) => 'Écran rayé']);
+    Essais::vrai(str_contains($dit($neuf($num('A'), $client, ['reponses' => $un('neuf')])), 'un point en défaut'), 'PC neuf avec un défaut');
+    $t = $ticket($client);
+    $a = $sav($num('B'), $t, ['reponses' => $un('sav')]);
+    Essais::vrai(str_contains($dit($a), 'un point en défaut'), 'SAV avec un défaut');
+    $pc = PluginControledepartCarte::donnees($t, 'rapport', ['codes' => [$a['code']], 'atelier' => true])['pcs'][0];
+    Essais::vrai($pc['mode'] === 'questions' && str_contains($pc['note'], 'aucune demande n\'est partie'), '… la carte dit que la demande n\'est pas partie', $pc['note']);
+    $b = $neuf($num('C'), $client);
+    $login('responsable.a');
+    Moteur::valider((int) $b['id'], (int) $lire($b)['tirages_id'], [(int) $b['id']]);
+    Moteur::recevoirDeploiement($b['code'], time() + 1);
+    Essais::vrai($lire($b)['statut'] === 'en_preparation' && str_contains($dit($b), 'après réinstallation'), 'PC neuf validé puis réinstallé', $dit($b));
+
+    // Fiche terminée : un responsable et un technicien ont le bouton pour refaire un contrôle.
+    $login('technicien.a');
+    $c = $neuf($num('E'), $client);
+    $login('responsable.a');
+    Moteur::clore((int) $c['id'], 'Essai');
+    foreach (['responsable.a', 'technicien.a'] as $name) {
+        $login($name);
+        Essais::vrai(str_contains((string) PluginControledepartEcran::fiche($lire($c))['actions']['nouveau'], 'code=' . $c['code']), "fiche fermée, $name : « Nouveau contrôle »");
+    }
+};
+
+// ---- Retour du constructeur, numéro corrigé, solution refusée -----------------------------------------------------------
+
+$parties['retours'] = static function () use ($num, $sav, $ticket, $client, $niveaux, $login, $admin, $etat, $lire, $ok, $mails, $DB, $prefix): void {
+    $avant  = static fn(array $sujet): array => PluginControledepartPasserelle::avantSignature($sujet, 'Essai');
+    $sortie = static fn(array $sujet, array $c = []): array => PluginControledepartPasserelle::enregistrerSortie($sujet, $c + ['source' => 'essai', 'mode' => 'signature']);
+    $point  = static fn(int $t): array => array_intersect_key(PluginControledepartPasserelle::etat($t), ['autorise' => 1, 'constructeur' => 1, 'a_faire' => 1]);
+    $envoi  = ['type_sortie' => 'envoi_constructeur', 'reponses' => [], 'pc_ouvert' => null];
+    $valide = static function (array $f) use ($login): void {
+        $login('responsable.a');
+        Moteur::valider((int) $f['id'], 0, []);
+        $login('technicien.a');
+    };
+    $niveaux(4, 4);
+    $login('technicien.a');
+
+    // Départ pas encore noté, puis noté : le client ne signe pas sans nouveau contrôle.
+    $t = $ticket($client);
+    $a = $sav($num('A'), $t, $envoi);
+    $d = $avant(['tickets_id' => $t]);
+    Essais::vrai(!$d['autorise'] && str_contains($d['message'], 'refaire le contrôle'), 'envoi constructeur : le client ne signe pas', $d['message']);
+    Essais::egal(['autorise' => false, 'a_faire' => false, 'constructeur' => true], $point($t), '… rien à livrer');
+    Essais::vrai(Decision::ticket($t)['bloquants'] === [] && Decision::pourFiche($lire($a))['autorise'], '… le ticket se résout, et le départ chez le constructeur reste libre');
+    Moteur::enregistrerSortie([(int) $a['id']], ['mode' => 'transporteur']);
+    $d = $avant(['tickets_id' => $t]);
+    Essais::vrai(!$d['autorise'] && str_contains($d['message'], 'parti chez le constructeur'), 'départ noté : le client ne signe pas non plus', $d['message']);
+    Essais::egal(['autorise' => false, 'a_faire' => true, 'constructeur' => true], $point($t), '… un contrôle reste à faire');
+    $carte = PluginControledepartCarte::donnees($t, 'rapport', ['codes' => [$a['code']]]);
+    Essais::egal([true, 'resume', true], [$carte['ferme'], $carte['pcs'][0]['mode'], $carte['pcs'][0]['refaire']], '… signature fermée, avec le bouton pour refaire le contrôle');
+    $n = $mails('non_controle', static fn() => $sortie(['tickets_id' => $t], ['mode' => 'hors_ligne']));
+    Essais::egal(['parti', 2, 1], [$etat($a), $n, countElementsInTable($prefix . 'evenements', ['fiches_id' => $a['id'], 'action' => 'non_controle'])], '… signé hors ligne : les responsables sont prévenus');
+    $b = $sav($a['code'], $t);
+    Essais::vrai((int) $b['id'] !== (int) $a['id'] && $etat($b) === 'a_verifier' && !$avant(['tickets_id' => $t])['autorise'], 'contrôle refait au retour : nouvelle fiche, en attente');
+    $valide($b);
+    Essais::egal([true, false], [$avant(['tickets_id' => $t])['autorise'], $point($t)['constructeur']], '… validé : le client signe, et la livraison peut se créer');
+    $sortie(['tickets_id' => $t]);
+    Essais::egal(['parti', 'signature', true], [$etat($b), $lire($b)['sortie_mode'], $avant(['tickets_id' => $t])['autorise']], '… parti, et une deuxième signature ne demande plus rien');
+
+    // Deux PC : celui qui est chez le constructeur ne gêne pas l'autre, et ne part pas avec le client.
+    $t = $ticket($client);
+    [$a, $b] = [$sav($num('B'), $t, $envoi), $sav($num('C'), $t)];
+    $valide($b);
+    Essais::egal([true, false], [$avant(['tickets_id' => $t])['autorise'], $point($t)['constructeur']], 'deux PC : le PC validé se rend');
+    $sortie(['tickets_id' => $t]);
+    Essais::egal(['controle', 'parti'], [$etat($a), $etat($b)], '… l\'autre attend toujours son envoi');
+    Essais::vrai(!$avant(['tickets_id' => $t])['autorise'], '… resté seul, il demande un contrôle');
+
+    // Le bon qui nomme ce PC suit la même règle.
+    $bon = ['numero' => 'BLC' . $a['id'], 'texte' => "Bon de livraison\nN° de série : " . $a['code']];
+    Essais::vrai(!$avant(['tickets_id' => $t, 'bons' => [$bon], 'rapport' => false])['autorise'], 'bon du PC envoyé au constructeur : arrêté');
+
+    // Niveau 3 : averti et compté. Niveau 2 : libre. Ticket résolu : rien n'est réclamé.
+    $niveaux(3, 3);
+    $t = $ticket($client);
+    $a = $sav($num('D'), $t, $envoi);
+    $d = $avant(['tickets_id' => $t]);
+    Essais::egal([true, true, true], [$d['autorise'], $d['avertissement'], $point($t)['constructeur']], 'niveau 3 : averti');
+    $sortie(['tickets_id' => $t]);
+    Essais::egal(['parti', 1, 0], [$etat($a), (int) $lire($a)['aurait_bloque'], (int) $lire($a)['depart_non_controle']], '… et compté « aurait été bloqué »');
+    $niveaux(2, 2);
+    $t = $ticket($client);
+    $sav($num('E'), $t, $envoi);
+    $d = $avant(['tickets_id' => $t]);
+    Essais::egal([true, false, true], [$d['autorise'], $d['avertissement'], $point($t)['constructeur']], 'niveau 2 : libre');
+    $niveaux(4, 4);
+    $t = $ticket($client);
+    $a = $sav($num('F'), $t, $envoi);
+    Moteur::enregistrerSortie([(int) $a['id']], ['mode' => 'transporteur']);
+    $DB->update('glpi_tickets', ['status' => Ticket::SOLVED], ['id' => $t]);
+    Essais::vrai($avant(['tickets_id' => $t])['autorise'], 'ticket résolu : rien de plus à contrôler');
+
+    // Numéro corrigé sur la fiche : une fenêtre ouverte avant porte encore l'ancien.
+    $t = $ticket($client);
+    $a = $sav($num('G'), $t);
+    $x = $num('GX');
+    $login('responsable.a');
+    Moteur::changerNumero((int) $a['id'], $x);
+    Essais::egal([$a['code'] => $x], PluginControledepartPasserelle::numeros($t), 'numéro corrigé : ancien et nouveau');
+    $login('technicien.a');
+    $reponses = static fn(string $code): array => ['cd_pc' => ['p' => ['code' => $code, 'type_appareil' => 'portable', 'type_sortie' => 'normal', 'pc_ouvert' => '0', 'reponses' => $ok('sav')]]];
+    PluginControledepartCarte::enregistrer($t, [['serial' => $a['code'], 'avant' => $a['code']]], $reponses($a['code']), true);
+    Essais::egal([[$x], 'a_verifier'], [array_column(Decision::fichesDuTicket($t), 'code'), $etat($a)], '… la réponse va au bon PC, sans fiche en double');
+    PluginControledepartCarte::enregistrer($t, [['serial' => $x, 'avant' => $x], ['serial' => $a['code'], 'avant' => '']], $reponses($a['code']), true);
+    Essais::egal([2, []], [count(Decision::fichesDuTicket($t)), PluginControledepartPasserelle::numeros($t)], '… tapé exprès, l\'ancien numéro est celui d\'un autre PC');
+
+    // Faux numéro dans le rapport d'atelier : le message dit où aller.
+    $data = PluginControledepartCarte::donnees($t, 'atelier', ['codes' => ['0000000']]);
+    $faux = array_values(array_filter($data['pcs'], static fn(array $pc): bool => $pc['code'] === '0000000'))[0] ?? [];
+    Essais::vrai(($faux['mode'] ?? '') === 'resume' && str_contains($faux['detail'] ?? '', 'Nouveau contrôle'), 'faux numéro : dit tout de suite, avec la marche à suivre', $faux);
+
+    // Solution refusée : le texte revient dans le formulaire, une seule fois.
+    $admin();
+    $t = $ticket($client);
+    $sav($num('H'), $t);
+    Essais::vrai(!(new ITILSolution())->add(['itemtype' => Ticket::class, 'items_id' => $t, 'content' => '<p>Carte mère changée</p>']), 'solution refusée');
+    $_SESSION['MESSAGE_AFTER_REDIRECT'] = [];
+    $form = static function (int $tickets_id): array {
+        $item = new Ticket();
+        $item->getFromDB($tickets_id);
+        $solution = new ITILSolution();
+        $solution->getEmpty();
+        ob_start();
+        Lien::formulaireSolution(['item' => $solution, 'options' => ['item' => $item]]);
+        return [str_contains((string) ob_get_clean(), 'ne peut pas encore être résolu'), (string) $solution->fields['content']];
+    };
+    Essais::egal([false, ''], $form($ticket($client)), 'autre ticket : rien à dire, aucun texte repris');
+    Essais::egal([true, '<p>Carte mère changée</p>'], $form($t), 'le formulaire dit ce qui bloque et garde le texte');
+    Essais::egal([true, ''], $form($t), '… une seule fois');
+};
+
+// ---- Ticket d'atelier jamais contrôlé, période de transition ------------------------------------------------------------
+
+$parties['transition'] = static function () use ($num, $ticket, $client, $niveaux, $login, $admin, $mails, $DB, $prefix): void {
+    $admin();
+    $niveaux(4, 4);
+    $cat = (int) (new ITILCategory())->add(['name' => 'Atelier transition ' . $num('CAT'), 'entities_id' => 0, 'is_recursive' => 1]);
+    Reglages::set(['tickets_categories' => json_encode([$cat])]);
+    $avec = static function (array $serials) use ($ticket, $client, $cat): int {
+        $t = $ticket($client, ['itilcategories_id' => $cat]);
+        foreach ($serials as $serial) {
+            $pc = (int) (new Computer())->add(['name' => "PC $serial", 'serial' => $serial, 'entities_id' => $client]);
+            (new Item_Ticket())->add(['tickets_id' => $t, 'itemtype' => Computer::class, 'items_id' => $pc]);
+        }
+        return $t;
+    };
+    $etats = static fn(int $t): array => array_map(static fn(array $f): array => [$f['code'], $f['statut'], (int) $f['numero_interne'], (int) $f['depart_non_controle'], (int) $f['aurait_bloque']],
+        array_values(Decision::fichesDuTicket($t)));
+    $signe = static fn(int $t): array => PluginControledepartPasserelle::enregistrerSortie(['tickets_id' => $t], ['source' => 'rp', 'mode' => 'hors_ligne']);
+
+    [$a, $b] = [$num('A'), $num('B')];
+    $t = $avec([$a, $b, '0000000']);
+    Essais::vrai(!PluginControledepartPasserelle::avantSignature(['tickets_id' => $t])['autorise'], 'niveau 4 : jamais contrôlé, la signature est fermée');
+    $n = $mails('non_controle', static fn() => $signe($t));
+    Essais::egal([[[$a, 'parti', 0, 1, 0], [$b, 'parti', 0, 1, 0]], 2], [$etats($t), $n], '… signé hors ligne : une fiche par PC, avec son vrai numéro, un seul mail par responsable');
+    $signe($t);
+    Essais::egal(2, count(Decision::fichesDuTicket($t)), '… deuxième page de la même signature : rien de plus');
+    $t = $avec([]);
+    $signe($t);
+    Essais::vrai(preg_match('/^G-\d+$/', (string) ($etats($t)[0][0] ?? '')) === 1 && $etats($t)[0][2] === 1, 'aucun numéro connu : un numéro interne', $etats($t));
+
+    Reglages::set(['transition_fin' => date('Y-m-d')]);
+    $c = $num('C');
+    $t = $avec([$c]);
+    $d = PluginControledepartPasserelle::avantSignature(['tickets_id' => $t]);
+    Essais::egal([true, true], [$d['autorise'], $d['avertissement']], 'transition : averti, pas bloqué');
+    $n = $mails('non_controle', static fn() => $signe($t));
+    Essais::egal([[[$c, 'parti', 0, 0, 1]], 0], [$etats($t), $n], '… parti, compté « aurait été bloqué », sans alerte');
+    $d = $num('CA');
+    $carte = PluginControledepartCarte::donnees($avec([$d]), 'rapport', ['atelier' => true, 'codes' => [$d]]);
+    Essais::egal([false, true], [$carte['ferme'], $carte['avertissement']], '… dans le rapport d\'atelier aussi : signature ouverte, avec le message');
+    $t = $avec([$num('D')]);
+    (new Ticket())->update(['id' => $t, 'status' => Ticket::SOLVED]);
+    Essais::egal(Ticket::SOLVED, (int) $DB->request(['FROM' => 'glpi_tickets', 'WHERE' => ['id' => $t]])->current()['status'], '… le ticket se résout aussi');
+    Reglages::set(['transition_fin' => '']);
+    $t = $avec([$num('E')]);
+    (new Ticket())->update(['id' => $t, 'status' => Ticket::SOLVED]);
+    Essais::vrai((int) $DB->request(['FROM' => 'glpi_tickets', 'WHERE' => ['id' => $t]])->current()['status'] !== Ticket::SOLVED, 'transition finie : de nouveau bloqué');
+    Reglages::set(['tickets_categories' => '[]']);
+    $_SESSION['MESSAGE_AFTER_REDIRECT'] = [];
+
+    // Pages du plugin : un lien visible vers chacune, sauf celle où l'on est.
+    $login('responsable.a');
+    $menu  = PluginControledepartMenu::getMenuContent();
+    $liens = static fn(array $links): array => array_values(array_intersect(['Contrôles', 'Lots', 'Suivi'], array_map(static fn(string $k): string => trim(strip_tags($k)), array_keys($links))));
+    Essais::egal([['Contrôles', 'Lots', 'Suivi'], ['Lots', 'Suivi'], ['Contrôles', 'Suivi'], ['Contrôles', 'Lots']],
+        [$liens($menu['links']), $liens($menu['options']['fiche']['links']), $liens($menu['options']['lot']['links']), $liens($menu['options']['suivi']['links'])], 'liens en haut des pages');
+};
+
+// ---- Suivi : chaque nombre est celui de la liste qu'il ouvre --------------------------------------------------------------
+
+$parties['suivi'] = static function () use ($num, $sav, $ticket, $client, $autre, $niveaux, $login, $admin, $lire, $DB, $prefix): void {
+    $login('responsable.a');
+    $cartes = static function (int $jours = 7): array {
+        $found = [];
+        foreach (PluginControledepartSuivi::donnees($jours)['cartes'] as $card) {
+            if ($card['lien'] !== '') {
+                parse_str((string) parse_url($card['lien'], PHP_URL_QUERY), $query);
+                $class = str_contains($card['lien'], 'averifier') ? PluginControledepartAverifier::class : PluginControledepartPassage::class;
+                $list  = Search::getDatas($class, ['criteria' => $query['criteria'] ?? [], 'reset' => 'reset', 'is_deleted' => 0]);
+                $found[$card['nom']] = [$card['nombre'], $class === PluginControledepartAverifier::class ? $card['nombre'] : (int) $list['data']['totalcount']];
+            }
+        }
+        return $found;
+    };
+    $nb = static fn(string $nom): int => $cartes()[$nom][0];
+    $niveaux(3, 3);
+    $avant = $nb('Auraient été bloqués');
+    $login('technicien.a');
+    $f     = array_map(static fn(string $n): array => $sav($num($n), $ticket($client)), ['A', 'B', 'C']);
+    $login('responsable.a');
+    $DB->update($prefix . 'passages', ['date_creation' => date('Y-m-d H:i:s', strtotime('-20 days'))], ['id' => array_column($f, 'id')]);
+    Moteur::enregistrerSortie([(int) $f[0]['id']], ['mode' => 'signature']);
+    Moteur::enregistrerSortie([(int) $f[1]['id']], ['mode' => 'signature', 'date' => date('Y-m-d H:i:s', strtotime('-10 days'))]);
+    Essais::egal($avant + 1, $nb('Auraient été bloqués'), 'fiche de 20 jours : partie aujourd\'hui, elle compte sur 7 jours ; partie il y a 10 jours, non');
+    $all = $cartes();
+    Essais::vrai(count($all) >= 6 && array_filter($all, static fn(array $n): bool => $n[0] !== $n[1]) === [], 'chaque nombre est celui de sa liste', $all);
+    Moteur::annulerDepart((int) $f[0]['id'], 'Client absent');
+    Essais::egal([$avant, 0], [$nb('Auraient été bloqués'), (int) $lire($f[0])['aurait_bloque']], 'départ annulé : il ne compte plus');
+
+    // Technicien d'un outil relié, sans compte GLPI associé : aucun mail possible, la page le dit et le suivi le compte.
+    $ids  = array_map(static fn(array $x): int => (int) $x['id'], $f);
+    $name = 'Technicien inconnu ' . $num('Z');
+    Essais::egal([], Moteur::sansCompte($ids), 'techniciens connus : rien à dire');
+    $DB->update($prefix . 'passages', ['users_id_tech' => 0, 'tech_nom' => $name, 'nb_refus' => 1], ['id' => [$ids[0], $ids[2]]]);
+    $DB->update($prefix . 'passages', ['tech_nom' => $name], ['id' => $ids[1]]);
+    Essais::egal([$name], Moteur::sansCompte($ids), 'technicien sans compte GLPI : nommé une fois');
+    $DB->update($prefix . 'passages', ['date_creation' => date('Y-m-d H:i:s')], ['id' => $ids]);
+    $row = array_values(array_filter(PluginControledepartSuivi::donnees(7)['techniciens'], static fn(array $t): bool => $t['nom'] === $name))[0] ?? null;
+    parse_str((string) parse_url($row['lien'] ?? '', PHP_URL_QUERY), $query);
+    Essais::egal([2, 2, 2], [$row['refuses'] ?? null, $row['total'] ?? null,
+        (int) Search::getDatas(PluginControledepartPassage::class, ['criteria' => $query['criteria'] ?? [], 'reset' => 'reset', 'is_deleted' => 0])['data']['totalcount']],
+        '… compté dans « Refus par technicien », avec sa liste');
+
+    // Plugin copié mais pas encore mis à jour : GLPI le met à part, la page dit de le mettre à jour avant de l'activer.
+    if (!Plugin::isPluginActive('rp') && !(new Plugin())->getFromDBbyDir('rp')) {
+        $DB->insert('glpi_plugins', ['directory' => 'rp', 'name' => 'RP', 'version' => '3.3.10', 'state' => Plugin::NOTUPDATED]);
+        $id = $DB->insertId();
+        $rp = PluginControledepartLiaison::etats()[0];
+        Essais::vrai($rp['etat'] === 'maj' && str_contains($rp['faire'], 'à jour, puis'), 'RP à mettre à jour : la page « Liaisons » le dit', $rp);
+        $DB->delete('glpi_plugins', ['id' => $id]);
+    }
+
+    // Logo de la feuille : retiré, son document part avec lui, sauf s'il sert ailleurs.
+    $admin();
+    foreach ([[0, 'logo retiré : son document ne reste pas'], [1, 'logo utilisé ailleurs : son document reste']] as [$ailleurs, $texte]) {
+        $DB->insert('glpi_documents', ['name' => 'Logo d\'essai', 'entities_id' => 0, 'filepath' => '']);
+        $id = (int) $DB->insertId();
+        if ($ailleurs === 1) {
+            $DB->insert('glpi_documents_items', ['documents_id' => $id, 'items_id' => 1, 'itemtype' => 'Ticket']);
+        }
+        PluginControledepartConfig::set(['feuille_logo' => $id]);
+        PluginControledepartFeuille::effacerLogo();
+        Essais::egal([$ailleurs, 0], [countElementsInTable('glpi_documents', ['id' => $id]), (int) PluginControledepartConfig::get('feuille_logo')], $texte);
+    }
+
+    // Client hors du périmètre du compte : refusé, et son nom ne revient pas dans la page.
+    Session::changeActiveEntities($autre);
+    $page = PluginControledepartEcran::nouveau(['etape' => 2, 'code' => $num('H'), 'origine' => 'neuf', 'entities_id' => $client]);
+    Essais::egal([1, null], [$page['etape'], $page['v']['entities_id']], 'client hors du périmètre : pas repris dans la page');
+    Essais::vrai(str_contains($page['erreur'], 'pas accès à ce client'), '… et la page le dit', $page['erreur']);
+    $login('responsable.a');
+    $niveaux(4, 4);
+};
+
+// ---- Avec Gestion : bon écrit pour un autre PC --------------------------------------------------------------------------
+
+$parties['gestion'] = static function () use ($num, $sav, $ticket, $client, $niveaux, $login, $etat, $lire, $DB, $prefix): void {
+    if (!Plugin::isPluginActive('gestion')) {
+        echo "       (Gestion n'est pas installé : partie passée)\n";
+        return;
+    }
+    require_once PLUGIN_GESTION_DIR . '/vendor/autoload.php';
+    $bon = static function (int $tickets_id, string $serie) use ($DB, $client): string {
+        $number = 'BL' . random_int(100000000, 999999999);
+        $folder = GLPI_DOC_DIR . '/PDF/bl';
+        is_dir($folder) || mkdir($folder, 0777, true);
+        $pdf = new FPDF();
+        $pdf->AddPage();
+        $pdf->SetFont('Helvetica', '', 12);
+        $pdf->Cell(0, 10, "Bon de livraison $number", 0, 1);
+        $pdf->Cell(0, 10, "Numero de serie : $serie", 0, 1);
+        $pdf->Output('F', "$folder/$number.pdf");
+        $DB->insert('glpi_documents', ['name' => $number, 'filename' => "$number.pdf", 'filepath' => "PDF/bl/$number.pdf", 'sha1sum' => sha1_file("$folder/$number.pdf"), 'mime' => 'application/pdf', 'entities_id' => $client]);
+        $doc = (int) $DB->insertId();
+        $DB->insert('glpi_plugin_gestion_surveys', ['tickets_id' => $tickets_id, 'entities_id' => $client, 'url_bl' => 'PDF/bl/', 'bl' => $number, 'bl_number' => $number, 'signed' => 0, 'doc_id' => $doc, 'save' => 'Local', 'date_creation' => date('Y-m-d H:i:s')]);
+        return $number;
+    };
+    $avant = static fn(int $t, string $number): array
+        => PluginControledepartPasserelle::avantSignature(['tickets_id' => $t, 'bons' => [$b = PluginGestionDepart::parNumero($number)], 'rapport' => false,
+            'autres' => static fn(): array => PluginGestionDepart::autres([$t], [$b['surveys_id']])], 'Essai');
+    $niveaux(4, 4);
+    $login('technicien.a');
+    $t = $ticket($client);
+    $a = $sav($num('A'), $t);
+    $n = $bon($t, $num('AUTRE'));
+    Essais::egal([], PluginControledepartPasserelle::bonsDifferents($lire($a)), 'pas encore validé : les bons ne sont pas relus');
+    $login('responsable.a');
+    Moteur::valider((int) $a['id'], 0, []);
+    Essais::egal([$n], PluginControledepartPasserelle::bonsDifferents($lire($a)), 'validé : le bon écrit pour un autre PC est montré');
+    $d = $avant($t, $n);
+    Essais::egal([false, ['bl_different']], [$d['autorise'], $d['motifs']], '… il ne se signe pas', $d['message']);
+    $page = PluginControledepartEcran::fiche($lire($a));
+    Essais::vrai($page['differents'] === [$n] && !empty($page['actions']['forcer']), '… la fiche le dit, et propose « Forcer » à un responsable', $page['actions']);
+    Essais::vrai(empty($page['actions']['depart']), '… « Enregistrer le départ » est fermé');
+    $niveaux(3, 3);
+    Essais::vrai(!empty(PluginControledepartEcran::fiche($lire($a))['actions']['depart']), '… niveau 3 : le départ reste possible, avec l\'avertissement');
+    $niveaux(4, 4);
+    PluginControledepartPasserelle::garderBonsDuPc($lire($a));
+    Moteur::forcer([(int) $a['id']], 'Autre', 'Le bon est juste');
+    Essais::egal(['force', true, []], [$etat($a), $avant($t, $n)['autorise'], PluginControledepartPasserelle::bonsDifferents($lire($a))], 'forcé : le bon se signe');
+    Essais::vrai(countElementsInTable($prefix . 'evenements', ['fiches_id' => $a['id'], 'action' => 'bon', 'message' => ['LIKE', "$n : %"]]) === 1, '… l\'historique garde ce qui a été forcé');
+    PluginControledepartPasserelle::enregistrerSortie(['tickets_id' => $t, 'bons' => [PluginGestionDepart::parNumero($n)], 'rapport' => false], ['source' => 'gestion', 'mode' => 'signature']);
+    Essais::egal('parti', $etat($a), '… et le PC part avec ce bon');
+
+    // Deux bons sur le ticket : le PC part avec celui qui porte son numéro.
+    $login('technicien.a');
+    $t = $ticket($client);
+    $a = $sav($num('B'), $t);
+    [$n, $x] = [$bon($t, $num('AUTRE')), $bon($t, $a['code'])];
+    $login('responsable.a');
+    Moteur::valider((int) $a['id'], 0, []);
+    Essais::egal([[], true], [PluginControledepartPasserelle::bonsDifferents($lire($a)), $avant($t, $x)['autorise']], 'deux bons : celui du PC se signe, rien à signaler');
+    $d = $avant($t, $n);
+    Essais::vrai($d['autorise'], '… et l\'autre ne parle pas de ce PC', $d['message']);
+};
+
+// ---- Relecture finale : cas trouvés en relisant le code ----------------------------------------------------------------
+
+$parties['relecture'] = static function () use ($num, $sav, $neuf, $ticket, $client, $niveaux, $login, $admin, $etat, $lire, $ok, $mails, $DB, $prefix): void {
+    $avant   = static fn(array $sujet): array => PluginControledepartPasserelle::avantSignature($sujet, 'Essai');
+    $sortie  = static fn(array $sujet, array $c = []): array => PluginControledepartPasserelle::enregistrerSortie($sujet, $c + ['source' => 'essai', 'mode' => 'signature']);
+    $envoi   = ['type_sortie' => 'envoi_constructeur', 'reponses' => [], 'pc_ouvert' => null];
+    $actions = static fn(array $f): array => PluginControledepartEcran::fiche($lire($f))['actions'];
+    $valide  = static function (array $f) use ($login): void {
+        $login('responsable.a');
+        Moteur::valider((int) $f['id'], 0, []);
+        $login('technicien.a');
+    };
+    $niveaux(4, 4);
+    $login('technicien.a');
+
+    // Un bon signé seul, qui ne nomme aucun PC (un toner), quand le PC du ticket est chez le constructeur.
+    $t = $ticket($client);
+    $a = $sav($num('A'), $t, $envoi);
+    $toner = [['numero' => 'BLT' . $a['id'], 'texte' => "Bon de livraison\nToner noir, quantité 2"]];
+    Essais::vrai($avant(['tickets_id' => $t, 'bons' => $toner, 'rapport' => false])['autorise'], 'bon de toner, PC pas encore envoyé : signé');
+    $sortie(['tickets_id' => $t, 'bons' => $toner, 'rapport' => false]);
+    Essais::egal('controle', $etat($a), '… et le PC n\'est pas noté parti');
+    Moteur::enregistrerSortie([(int) $a['id']], ['mode' => 'transporteur']);
+    Essais::vrai($avant(['tickets_id' => $t, 'bons' => $toner, 'rapport' => false])['autorise'], 'bon de toner, PC chez le constructeur : signé');
+    Essais::vrai(!$avant(['tickets_id' => $t, 'bons' => $toner])['autorise'], '… signé avec le rapport d\'intervention : arrêté');
+    $nomme = [['numero' => 'BLN' . $a['id'], 'texte' => "Bon de livraison\nN° de série : " . $a['code']]];
+    Essais::vrai(!$avant(['tickets_id' => $t, 'bons' => $nomme, 'rapport' => false])['autorise'], '… le bon qui nomme ce PC reste arrêté');
+
+    // Remplacé par le constructeur : le PC ne revient pas, un responsable ferme sa fiche et le départ reste noté.
+    Essais::refuse(static fn() => Moteur::clore((int) $a['id'], 'Remplacé'), 'PC remplacé : le technicien ne ferme pas la fiche');
+    $login('responsable.a');
+    Essais::egal([true, true], [$actions($a)['clore'], $actions($a)['annuler_depart']], '… un responsable a le bouton');
+    Moteur::clore((int) $a['id'], 'Remplacé par un autre PC');
+    $f = $lire($a);
+    Essais::egal(['clos', 'transporteur', true], [$f['statut'], $f['sortie_mode'], $f['date_sortie'] !== null], '… fiche fermée, avec son départ');
+    Essais::egal([true, false], [$avant(['tickets_id' => $t])['autorise'], PluginControledepartPasserelle::etat($t)['constructeur']], '… et le client peut signer');
+    $login('technicien.a');
+    $b = $sav($num('B'), $ticket($client));
+    $valide($b);
+    Moteur::enregistrerSortie([(int) $b['id']], ['mode' => 'mains_propres']);
+    $login('responsable.a');
+    Essais::refuse(static fn() => Moteur::clore((int) $b['id'], 'Essai'), 'PC rendu au client : sa fiche ne se ferme pas');
+    Essais::vrai(!$actions($b)['clore'], '… et le bouton n\'y est pas');
+
+    // Revenu avec une nouvelle fiche : l'ancien départ ne s'annule plus.
+    $login('technicien.a');
+    $c = $sav($num('C'), $t2 = $ticket($client), $envoi);
+    Moteur::enregistrerSortie([(int) $c['id']], ['mode' => 'transporteur']);
+    $n = $sav($c['code'], $t2);
+    $login('responsable.a');
+    Essais::egal([false, false], [$actions($c)['annuler_depart'], $actions($c)['clore']], 'PC revenu avec une nouvelle fiche : l\'ancienne ne change plus');
+    Essais::vrai($actions($n)['refaire'], '… la nouvelle, si');
+
+    // Niveau 1 : rien n'est annoncé, même pour un PC envoyé au constructeur avant le changement de réglage.
+    $login('technicien.a');
+    $t = $ticket($client);
+    $a = $sav($num('D'), $t, $envoi);
+    $niveaux(1, 1);
+    Essais::egal([true, false], array_values(array_intersect_key(PluginControledepartPasserelle::etat($t), ['autorise' => 1, 'constructeur' => 1])), 'niveau 1 : la livraison n\'attend pas');
+    $login('responsable.a');
+    Essais::vrai(!$actions($a)['refaire'], '… et « Refaire le contrôle » n\'est pas proposé');
+    $niveaux(4, 4);
+
+    // Marque et modèle : une personne qui les vide les retire, un outil relié qui ne les donne pas n'y touche pas.
+    $login('technicien.a');
+    $f = $sav($num('E'), $ticket($client), ['marque' => 'Marque exemple', 'modele' => 'Modèle 1']);
+    $login('responsable.a');
+    Moteur::modifierDossier((int) $f['id'], ['marque' => 'Marque exemple', 'modele' => '']);
+    Essais::egal(['Marque exemple', ''], [$lire($f)['marque'], $lire($f)['modele']], 'modèle vidé : retiré');
+    $login('technicien.a');
+    $sav($f['code'], (int) $f['tickets_id'], ['marque' => '']);
+    Essais::egal('Marque exemple', $lire($f)['marque'], '… un nouveau contrôle sans marque la garde');
+
+    // Fenêtre des rapports : chaque PC est enregistré à part. Celui sans réponse attend, celui à moitié rempli est refusé seul.
+    $t = $ticket($client);
+    [$x, $y, $z] = [$num('F'), $num('G'), $num('H')];
+    $ligne = static fn(string $code, array $more = []): array => $more + ['code' => $code, 'type_appareil' => 'portable', 'type_sortie' => 'normal', 'pc_ouvert' => '1', 'reponses' => $ok('sav')];
+    $pcs   = static fn(string ...$codes): array => array_map(static fn(string $code): array => ['serial' => $code, 'avant' => $code], $codes);
+    $vide  = ['pc_ouvert' => '', 'reponses' => array_map(static fn(array $r): array => ['reponse' => ''], $ok('sav'))];
+    PluginControledepartCarte::enregistrer($t, $pcs($x, $y), ['cd_pc' => ['a' => $ligne($x), 'b' => $ligne($y, $vide)]], false);
+    Essais::egal([$x], array_column(Decision::fichesDuTicket($t), 'code'), 'un PC répondu, l\'autre vide : le premier est enregistré');
+    $demi = $ok('sav');
+    unset($demi[array_key_first($demi)]);
+    Essais::refuse(static fn() => PluginControledepartCarte::enregistrer($t, $pcs($y, $z), ['cd_pc' => ['b' => $ligne($y, ['reponses' => $demi]), 'c' => $ligne($z)]], false), 'un PC à moitié rempli : refusé', $y);
+    $codes = array_column(Decision::fichesDuTicket($t), 'code');
+    sort($codes);
+    Essais::egal([$x, $z], $codes, '… sans perdre l\'autre');
+    Essais::refuse(static fn() => PluginControledepartCarte::enregistrer($t, $pcs($y), ['cd_pc' => ['b' => $ligne($y, $vide)]], false), 'aucune réponse du tout : refusé, rien n\'est cru enregistré');
+
+    // Rapport d'atelier avec signature, niveau 3, PC jamais contrôlé : prévenu et compté.
+    $niveaux(3, 3);
+    $t = $ticket($client);
+    $r = $sortie(['tickets_id' => $t, 'atelier' => true]);
+    $f = array_values(Decision::fichesDuTicket($t))[0] ?? [];
+    Essais::egal([1, 'parti', 1, 0], [count($r['partis']), $f['statut'] ?? '', (int) ($f['aurait_bloque'] ?? 0), (int) ($f['depart_non_controle'] ?? 1)], 'niveau 3, rapport d\'atelier signé sans contrôle : compté « aurait été bloqué »');
+    $niveaux(4, 4);
+
+    // Numéro corrigé sur la fiche : la liste proposée par RP suit, sans rien confirmer à la place du technicien.
+    if (Plugin::isPluginActive('rp') && is_callable(['PluginRpDepart', 'numerosDetectes'])) {
+        [$x, $y] = [$num('M'), $num('MX')];
+        $t = $ticket($client, ['content' => "<p>SN : $x</p>"]);
+        $f = $sav($x, $t);
+        $login('responsable.a');
+        $vus = static fn(): array => array_column(PluginRpMateriel::forForm($t)['rows'], 'serial');
+        Essais::egal([$x], $vus(), 'RP : le numéro du ticket est proposé');
+        Moteur::changerNumero((int) $f['id'], $y);
+        Essais::egal([[$y], []], [$vus(), PluginRpMateriel::getForTicket($t)], '… corrigé sur la fiche, il est proposé corrigé, et rien n\'est confirmé');
+        $login('technicien.a');
+    }
+
+    // Lot de PC neufs : refuser l'un refuse tous ceux qui attendent, et l'écran le dit.
+    $lot = 'LOT' . $num('L');
+    $one = [];
+    foreach (['I', 'J', 'K'] as $name) {
+        $one[] = $neuf($num($name), $client, ['commande' => $lot]);
+    }
+    $login('responsable.a');
+    $page = PluginControledepartEcran::fiche($lire($one[0]));
+    $nb   = countElementsInTable(Fiche::getTable(), ['plugin_controledepart_lots_id' => $page['f']['plugin_controledepart_lots_id'], 'statut' => 'a_verifier']);
+    Essais::egal($nb > 1, $page['lot_entier'], 'lot : la fiche dit que le refus est pour tout le lot');
+    Essais::vrai($nb === 3, '… trois PC attendent', $nb);
 };
 
 // ---- Verrou occupé ----------------------------------------------------------------------------------------------------

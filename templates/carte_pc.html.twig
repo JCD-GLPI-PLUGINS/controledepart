@@ -9,9 +9,9 @@
       {% if pc.mode == 'questions' and pc.refait %}<button type="button" class="btn btn-sm btn-outline-secondary ms-auto" data-cd-laisser="{{ pc.code }}">{{ __('Ne pas refaire', 'controledepart') }}</button>{% endif %}
    </div>
    {% if pc.mode == 'resume' %}
-      {% if pc.detail %}<div class="mt-1">{{ pc.detail }}</div>{% endif %}
+      {% if pc.detail or pc.bon %}<div class="mt-1">{{ (pc.detail ~ ' ' ~ pc.bon)|trim }}</div>{% endif %}
    {% else %}
-      {% if pc.note %}<div class="mt-2"><i class="ti ti-info-circle me-1" aria-hidden="true"></i>{{ pc.note }}</div>{% endif %}
+      {% if pc.note or pc.bon %}<div class="mt-2"><i class="ti ti-info-circle me-1" aria-hidden="true"></i>{{ (pc.note ~ ' ' ~ pc.bon)|trim }}</div>{% endif %}
       <input type="hidden" name="{{ nom }}[code]" value="{{ pc.code }}">
       {% if pc.refait %}<input type="hidden" name="{{ nom }}[refait]" value="1">{% endif %}
       {% if pc.inventaire %}

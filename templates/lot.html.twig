@@ -8,6 +8,7 @@
       {% if lot.ticket %}<a href="{{ lot.ticket }}"><i class="ti ti-ticket me-1" aria-hidden="true"></i>{{ __('Ticket') }} {{ lot.tickets_id }}</a>{% endif %}
    </div>
 
+   {% if manque and fiches|filter(p => p.statut == 'a_verifier') is not empty %}{{ cd.sans_responsable() }}{% endif %}
    <div class="card mb-3">
       <div class="card-body d-flex flex-wrap align-items-center gap-3">
          <div class="flex-fill">
@@ -81,7 +82,7 @@
             <div class="card-footer d-flex align-items-center gap-2">
                <button type="submit" class="btn btn-success"><i class="ti ti-circle-check me-1" aria-hidden="true"></i>{{ demande.pcs|length > 1 ? __('Valider les %d PC', 'controledepart')|format(demande.pcs|length) : __('Valider', 'controledepart') }}</button>
                <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#cd_refus{{ demande.id }}"><i class="ti ti-circle-x me-1" aria-hidden="true"></i>{{ __('Refuser', 'controledepart') }}</button>
-               <span class="text-muted" data-cd-reste></span>
+               <span class="text-muted" role="status" data-cd-reste></span>
             </div>
          {% endif %}
       </form>
@@ -97,7 +98,7 @@
 
    {% if responsable %}
       {% for demande in demandes %}
-         {% include '@controledepart/refus.html.twig' with {'cle': 'refus' ~ demande.id, 'pcs': demande.pcs, 'lot_entier': lot.genre != 'sav' and demande.pcs|length > 1} %}
+         {% include '@controledepart/refus.html.twig' with {'cle': 'refus' ~ demande.id, 'pcs': demande.pcs, 'lot_entier': lot_entier} %}
       {% endfor %}
       {% if decision.bloquants is not empty %}{% include '@controledepart/forcer.html.twig' with {'cle': 'forcer', 'champs': {'lots_id': lot.id}} %}{% endif %}
    {% endif %}

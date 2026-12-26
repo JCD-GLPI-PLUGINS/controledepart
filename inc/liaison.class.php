@@ -83,7 +83,7 @@ class PluginControledepartLiaison
 
     // ---- État des outils reliés -------------------------------------------------------------------------------------
 
-    /** @return array{0:string,1:string} [état, version] : absent, inactif, ancien ou ok */
+    /** @return array{0:string,1:string} [état, version] : absent, maj, inactif, ancien ou ok */
     private static function plugin(string $key, string $min): array
     {
         $plugin = new Plugin();
@@ -92,7 +92,7 @@ class PluginControledepartLiaison
         }
         $version = (string) $plugin->fields['version'];
         if (!Plugin::isPluginActive($key)) {
-            return ['inactif', $version];
+            return [(int) $plugin->fields['state'] === Plugin::NOTUPDATED ? 'maj' : 'inactif', $version];
         }
         return [version_compare($version, $min, '<') ? 'ancien' : 'ok', $version];
     }
@@ -123,12 +123,14 @@ class PluginControledepartLiaison
             'ok'      => [__('Relié', 'controledepart'), 'ti-plug-connected', 'green'],
             'attente' => [__('Clé créée, jamais utilisée', 'controledepart'), 'ti-hourglass', 'yellow'],
             'ancien'  => [__('Version trop ancienne', 'controledepart'), 'ti-alert-triangle', 'orange'],
+            'maj'     => [__('À mettre à jour', 'controledepart'), 'ti-refresh', 'orange'],
             'inactif' => [__('Installé, pas activé', 'controledepart'), 'ti-plug-off', 'secondary'],
             'absent'  => [__('Absent', 'controledepart'), 'ti-plug-off', 'secondary'],
         ];
         $update = static fn(string $name, string $min): array => [
             'ok'      => '',
             'ancien'  => sprintf(__('Mettre %1$s à jour en version %2$s ou plus.', 'controledepart'), $name, $min),
+            'maj'     => sprintf(__('Dans Configuration › Plugins : mettre %s à jour, puis l\'activer.', 'controledepart'), $name),
             'inactif' => sprintf(__('Activer %s dans Configuration › Plugins.', 'controledepart'), $name),
             'absent'  => sprintf(__('Installer %1$s, version %2$s ou plus.', 'controledepart'), $name, $min),
         ];

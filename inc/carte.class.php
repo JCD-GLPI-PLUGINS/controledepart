@@ -90,13 +90,18 @@ class PluginControledepartCarte
             'saisir'        => self::peutSaisir() && ($tickets_id === 0 || (new Ticket())->can($tickets_id, READ)),
             'niveau'        => 1,
             'boss'          => false,
+            'collegue'      => false,
+            'manque'        => false,
             'attendu'       => false,
+            'sans_materiel' => false,
+            'sans_numero'   => self::sansNumero(),
             'listes'        => [],
             'pcs'           => [],
             'questions'     => false,
             'ferme'         => false,
             'deja_signe'    => false,
             'avertissement' => false,
+            'autre_bon'     => false,
             'message'       => '',
         ];
     }
@@ -139,11 +144,21 @@ class PluginControledepartCarte
             return null;
         }
 
+        $bons  = count($data['bons']);
         $again = array_map(PluginControledepartCode::nettoyer(...), (array) ($options['refaire'] ?? []));
         $about = ['ticket' => $tickets_id, 'niveau' => $level, 'ouvert' => $open, 'saisir' => $data['saisir'], 'atelier' => $workshop];
         $pcs   = [];
         foreach ($rows as $code => $f) {
-            $pcs[] = self::pc((string) $code, $f, in_array((string) $code, $again, true), $about);
+            $pc    = self::pc((string) $code, $f, in_array((string) $code, $again, true), $about);
+            $where = $pc['detail'] === '' ? [] : array_keys(array_filter($decision['bons'], static fn(string $why): bool => str_contains($why, PluginControledepartDecision::pourFiche($f)['message'])));
+            if ($bons > 0 && in_array($f['statut'], PluginControledepartPassage::ACTIFS, true) && !in_array((int) $f['id'], $decision['fiches'], true)) {
+                $pc['bon'] = __('Il reste : son bon ne se signe pas ici.', 'controledepart');
+            } elseif ($where !== [] && count($where) < $bons) {
+                // Le bon à décocher pour faire signer les autres.
+                $pc['bon'] = sprintf(_n('Bon %s.', 'Bons %s.', count($where), 'controledepart'), implode(', ', $where));
+            }
+            $pc['empreinte'] = md5($pc['empreinte'] . $pc['bon']);
+            $pcs[] = $pc;
         }
         // Un numéro sans fiche n'attend un contrôle que si le PC est à l'atelier : une intervention chez le client, non.
         if ($open && $level >= 2 && ($workshop || $expected > 0)) {
@@ -156,10 +171,12 @@ class PluginControledepartCarte
             }
         }
         $asked = array_values(array_filter($pcs, static fn(array $pc): bool => $pc['mode'] === 'questions'));
-        // Un PC sans fiche encore : la demande n'est pas partie, la signature attend. Pour les autres, la décision suffit.
-        $wait  = $signature && $level >= 4 && $workshop && array_filter($pcs, static fn(array $pc): bool => $pc['nouveau']) !== [];
+        // Un PC sans fiche encore : la demande n'est pas partie, la signature attend. Pour les autres, la décision suffit. Période
+        // de transition : un PC jamais contrôlé est seulement signalé.
+        $wait  = $signature && $level >= 4 && $workshop && !PluginControledepartConfig::enTransition() && array_filter($pcs, static fn(array $pc): bool => $pc['nouveau']) !== [];
         $shut  = $signature && (!$decision['autorise'] || $wait);
         $done  = $shut && self::dejaSigne($tickets_id, $contexte, $options);
+        $leads = in_array(true, array_column($asked, 'boss'), true);
         $lists = [];
         foreach (array_unique(array_column($asked, 'boss')) as $boss) {
             $lists[(int) $boss] = PluginControledepartEcran::listesPour('sav', $boss);
@@ -167,14 +184,18 @@ class PluginControledepartCarte
 
         return [
             'niveau'        => $asked === [] ? max($level, $decision['niveau']) : max(array_column($asked, 'niveau')),
-            'boss'          => in_array(true, array_column($asked, 'boss'), true),
+            'boss'          => $leads,
+            'collegue'      => $leads && PluginControledepartResponsable::aCollegue(),
+            'manque'        => PluginControledepartResponsable::manque(),
             'attendu'       => $open && ($workshop || $expected > 0),
+            'sans_materiel' => $open && PluginControledepartTicket::sansMateriel($tickets_id),
             'listes'        => $lists,
             'pcs'           => $pcs,
             'questions'     => $asked !== [],
             'ferme'         => $shut && !$done,
             'deja_signe'    => $done,
             'avertissement' => $decision['avertissement'],
+            'autre_bon'     => $shut && $decision['motifs'] === ['bl_different'],
             // Chaque PC dit déjà ce qui lui manque : en bas, seulement ce qui n'est à aucun PC.
             'message'       => match (true) {
                 $hidden     => __('Un PC lié à ce bon est chez un client que ce compte ne voit pas. Demander à un responsable.', 'controledepart'),
@@ -201,12 +222,28 @@ class PluginControledepartCarte
         return $known === null || ($known['code_actif'] === null && ($f['code_actif'] !== null || (int) $f['id'] > (int) $known['id'])) ? $f : $known;
     }
 
+    /** Ces fenêtres n'ont pas le choix « PC sans numéro » : le message dit où il est, ou à qui le demander. */
+    private static function sansNumero(): string
+    {
+        return PluginControledepartPassage::canCreate()
+            ? __('PC sans numéro : onglet « Contrôle départ » du ticket, « Nouveau contrôle ».', 'controledepart')
+            : __('PC sans numéro : demander à un responsable de créer sa fiche.', 'controledepart');
+    }
+
+    public static function fauxNumero(string $code): string
+    {
+        return sprintf(__('« %s » n\'est pas un vrai numéro de série. Relire l\'étiquette.', 'controledepart'), $code) . ' ' . self::sansNumero();
+    }
+
     /**
-     * Numéro déjà suivi ailleurs que sur ce ticket : ce qui empêche de le contrôler ici, ou vide. Sans cela, un numéro scanné
+     * Faux numéro, ou numéro déjà suivi ailleurs que sur ce ticket : ce qui empêche de le contrôler ici, ou vide. Sans cela, un numéro scanné
      * par erreur prendrait le PC d'un autre client.
      */
     private static function empeche(string $code, int $tickets_id): string
     {
+        if (PluginControledepartCode::estBidon($code)) {
+            return self::fauxNumero($code);
+        }
         $f = PluginControledepartMoteur::ficheActive($code);
         if ($f === null || (int) $f['tickets_id'] === $tickets_id) {
             return '';
@@ -254,6 +291,9 @@ class PluginControledepartCarte
         $note = '';
         if ($ask && $f !== null) {
             $note = match (true) {
+                PluginControledepartDecision::enDefaut($f) && (int) ($f['liste_ok'] ?? 1) === 0 => $level >= 3
+                    ? __('Contrôle enregistré avec un défaut : aucune demande n\'est partie. Corriger le PC, puis répondre de nouveau.', 'controledepart')
+                    : __('Contrôle enregistré avec un défaut. Corriger le PC, puis répondre de nouveau.', 'controledepart'),
                 $f['statut'] === 'refuse'                         => sprintf(__('Refusé par %1$s : %2$s.', 'controledepart'), $f['refus_par'], $f['refus_motif'] . ($f['refus_precision'] !== '' ? ', ' . $f['refus_precision'] : '')),
                 in_array($f['statut'], ['valide', 'force'], true) => __('Déjà validé : refaire le contrôle annule la validation.', 'controledepart'),
                 $f['statut'] === 'parti'                          => __('Déjà parti : un nouveau contrôle ouvre une nouvelle fiche.', 'controledepart'),
@@ -277,6 +317,7 @@ class PluginControledepartCarte
             'badge'     => $f === null ? '' : PluginControledepartPassage::badge((string) $f['statut'], (bool) $f['auto_valide']),
             'url'       => $f === null || !PluginControledepartPassage::canView() ? '' : PluginControledepartPassage::getFormURLWithID((int) $f['id']),
             'detail'    => $detail,
+            'bon'       => '',
             'refaire'   => $can && !$ask && $f !== null,
             'note'      => $note,
             'type'      => in_array($type, PluginControledepartConfig::TYPES, true) ? $type : '',
@@ -338,7 +379,8 @@ class PluginControledepartCarte
      *
      * @param array $materiels lignes de la fenêtre : serial, marque, modele, avant
      * @param array $post      champs reçus
-     * @param bool  $tout      vrai : chaque PC doit avoir sa réponse (rapport d'atelier)
+     * @param bool  $tout      vrai : chaque PC doit avoir sa réponse, tout est enregistré ou rien (rapport d'atelier). Faux :
+     *                         les PC complets sont enregistrés, un PC sans aucune réponse est laissé, les autres sont refusés
      */
     public static function enregistrer(int $tickets_id, array $materiels, array $post, bool $tout): void
     {
@@ -356,12 +398,21 @@ class PluginControledepartCarte
                 $lines[PluginControledepartCode::nettoyer($line['code'])] = $line;
             }
         }
-        $pcs = [];
+        $pcs     = [];
+        $renamed = PluginControledepartTicket::numerosCorriges($tickets_id);
         foreach ($materiels as $row) {
-            $code = PluginControledepartCode::nettoyer($row['serial'] ?? '');
+            $code   = PluginControledepartCode::nettoyer($row['serial'] ?? '');
+            $before = PluginControledepartCode::nettoyer($row['avant'] ?? '');
+            if ($code !== '' && $code === $before && isset($renamed[$code])) {
+                // Ligne telle qu'à l'ouverture, numéro corrigé depuis sur la fiche : c'est le même PC.
+                if (isset($lines[$code])) {
+                    $lines[$renamed[$code]] ??= $lines[$code];
+                    unset($lines[$code]);
+                }
+                $code = $before = $renamed[$code];
+            }
             if ($code !== '') {
-                $pcs[$code] ??= ['marque' => (string) ($row['marque'] ?? ''), 'modele' => (string) ($row['modele'] ?? ''),
-                                 'avant' => PluginControledepartCode::nettoyer($row['avant'] ?? '')];
+                $pcs[$code] ??= ['marque' => (string) ($row['marque'] ?? ''), 'modele' => (string) ($row['modele'] ?? ''), 'avant' => $before];
             }
         }
         // Un PC déjà suivi sur ce ticket peut être recontrôlé même s'il n'est plus dans la liste de la fenêtre.
@@ -370,8 +421,8 @@ class PluginControledepartCarte
         }
 
         $open = PluginControledepartTicket::estOuvert($tickets_id);
-        PluginControledepartMoteur::executer(static function () use ($tickets_id, $entity, $open, $pcs, $lines, $post, $tout): void {
-            foreach ($pcs as $code => $pc) {
+        $enregistrer = static function (array $codes) use ($tickets_id, $entity, $open, $pcs, $lines, $post, $tout): void {
+            foreach (array_intersect_key($pcs, array_flip($codes)) as $code => $pc) {
                 $code = (string) $code;
                 self::suivreCorrection($tickets_id, $code, $pc['avant'], $pcs);
                 $known = PluginControledepartMoteur::ficheActive($code);
@@ -393,21 +444,52 @@ class PluginControledepartCarte
                 if (!in_array(self::texte($line, 'type_appareil'), PluginControledepartConfig::TYPES, true)) {
                     throw new PluginControledepartRefus(sprintf(__("%s : choisir le type d'appareil.", 'controledepart'), $code));
                 }
-                PluginControledepartMoteur::controler([
-                    'code'          => $code,
-                    'origine'       => 'sav',
-                    'tickets_id'    => $tickets_id,
-                    'entities_id'   => $entity,
-                    'type_appareil' => self::texte($line, 'type_appareil'),
-                    'type_sortie'   => self::texte($line, 'type_sortie'),
-                    'pc_ouvert'     => self::texte($line, 'pc_ouvert'),
-                    'reponses'      => is_array($line['reponses'] ?? null) ? $line['reponses'] : [],
-                    'source'        => 'rapport',
-                    'refait'        => !empty($line['refait']),
-                    'collegue'      => !empty($post['cd_collegue']),
-                ] + array_filter(['marque' => $pc['marque'], 'modele' => $pc['modele']]));
+                try {
+                    PluginControledepartMoteur::controler([
+                        'code'          => $code,
+                        'origine'       => 'sav',
+                        'tickets_id'    => $tickets_id,
+                        'entities_id'   => $entity,
+                        'type_appareil' => self::texte($line, 'type_appareil'),
+                        'type_sortie'   => self::texte($line, 'type_sortie'),
+                        'pc_ouvert'     => self::texte($line, 'pc_ouvert'),
+                        'reponses'      => is_array($line['reponses'] ?? null) ? $line['reponses'] : [],
+                        'source'        => 'rapport',
+                        'refait'        => !empty($line['refait']),
+                        'collegue'      => !empty($post['cd_collegue']),
+                    ] + array_filter(['marque' => $pc['marque'], 'modele' => $pc['modele']]));
+                } catch (PluginControledepartRefus $e) {
+                    if (count($pcs) === 1 || $e instanceof PluginControledepartOccupe || str_contains($e->getMessage(), $code)) {
+                        throw $e;
+                    }
+                    // Plusieurs PC : la phrase dit lequel.
+                    throw new PluginControledepartRefus("$code : " . $e->getMessage(), 0, $e);
+                }
             }
-        });
+        };
+        if ($tout) {
+            PluginControledepartMoteur::executer(static fn() => $enregistrer(array_keys($pcs)));
+            return;
+        }
+        $empty  = array_filter($lines, self::sansReponse(...));
+        $denied = [];
+        foreach (array_keys(count($empty) < count($lines) ? array_diff_key($pcs, $empty) : $pcs) as $code) {
+            try {
+                PluginControledepartMoteur::executer(static fn() => $enregistrer([$code]));
+            } catch (PluginControledepartRefus $e) {
+                $denied[] = $e->getMessage();
+            }
+        }
+        if ($denied !== []) {
+            throw new PluginControledepartRefus(implode(' ', array_unique($denied)));
+        }
+    }
+
+    /** Rien n'a été répondu pour ce PC : ni ouvert ou non, ni un point, ni un envoi chez le constructeur. */
+    private static function sansReponse(array $line): bool
+    {
+        $answers = array_filter(is_array($line['reponses'] ?? null) ? $line['reponses'] : [], static fn($a): bool => is_array($a) && ($a['reponse'] ?? '') !== '');
+        return $answers === [] && self::texte($line, 'pc_ouvert') === '' && self::texte($line, 'type_sortie') !== 'envoi_constructeur';
     }
 
     private static function texte(array $line, string $key): string
