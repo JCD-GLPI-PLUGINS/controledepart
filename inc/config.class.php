@@ -393,7 +393,7 @@ class PluginControledepartConfig extends CommonGLPI
             default                                                      => isset($tabs[$card]) ? $card : 'niveaux',
         };
 
-        TemplateRenderer::getInstance()->display('@controledepart/config_onglets.html.twig', [
+        TemplateRenderer::getInstance()->display('@controledepart/config_rubriques.html.twig', [
             'web'             => self::webDir(),
             'rev'             => PLUGIN_CONTROLEDEPART_ASSETS_REV,
             'page'            => self::webDir() . '/front/config.form.php',

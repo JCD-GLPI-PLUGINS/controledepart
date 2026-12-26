@@ -11,9 +11,16 @@
          <div class="input-group mt-2"><input type="text" class="form-control font-monospace" value="{{ cle }}" readonly id="cd_cle" aria-label="{{ __('Clé', 'controledepart') }}"><button type="button" class="btn" data-cd-copier="cd_cle"><i class="ti ti-copy me-1" aria-hidden="true"></i>{{ __('Copier', 'controledepart') }}</button></div></div>
    {% endif %}
 
-   <ul class="nav nav-tabs mb-3" role="tablist">
+   {# Onglets soulignés de GLPI. Sans ces règles, son écran de configuration les dessine en cases, comme son propre menu. #}
+   <style>
+      #cd_onglets .nav-item { margin: 0; }
+      #cd_onglets .nav-link { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; padding: .5rem .6rem; color: var(--tblr-secondary); }
+      #cd_onglets .nav-link:hover, #cd_onglets .nav-link:focus { color: var(--tblr-body-color); }
+      #cd_onglets .nav-link.active { border-bottom-color: var(--tblr-primary); color: var(--tblr-body-color); font-weight: 600; }
+   </style>
+   <div class="card mb-3"><div class="card-body py-2 px-3"><ul class="nav nav-tabs nav-bordered border-0 flex-wrap mb-0" id="cd_onglets" role="tablist">
       {% for cle_onglet, o in onglets %}<li class="nav-item" role="presentation"><button type="button" class="nav-link {{ cle_onglet == actif ? 'active' }}" id="cd_onglet_{{ cle_onglet }}" data-bs-toggle="tab" data-bs-target="#cd_rubrique_{{ cle_onglet }}" role="tab" aria-controls="cd_rubrique_{{ cle_onglet }}" aria-selected="{{ cle_onglet == actif ? 'true' : 'false' }}"><i class="ti {{ o.icone }} me-1" aria-hidden="true"></i>{{ o.nom }}{% if cle_onglet in fautes %}<i class="ti ti-alert-circle text-danger ms-1" role="img" aria-label="{{ __('À corriger', 'controledepart') }}" title="{{ __('À corriger', 'controledepart') }}"></i>{% endif %}</button></li>{% endfor %}
-   </ul>
+   </ul></div></div>
 
    {# Un seul formulaire pour ces rubriques : « Sauvegarder » enregistre aussi ce qui a été changé dans les autres. #}
    <form method="post" action="{{ page }}" enctype="multipart/form-data" data-cd-envoi>
