@@ -486,7 +486,7 @@ class PluginControledepartMoteur
             'client_connu'   => $entity === null ? 0 : 1,
             'code'           => $code,
             'code_actif'     => $code,
-            'numero_brut'    => PluginControledepartCode::texte($raw),
+            'numero_brut'    => mb_substr($raw, 0, 255),
             // Numéro interne rescanné au passage suivant : il le reste.
             'numero_interne' => (int) ($raw === '' || !empty($c['numero_interne'])
                 || countElementsInTable(self::table('passages'), ['code' => $code, 'numero_interne' => 1]) > 0),
