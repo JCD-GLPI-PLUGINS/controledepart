@@ -1798,7 +1798,7 @@ $parties['rapports'] = static function () use ($num, $sav, $client, $ticket, $ni
     Essais::egal([], Reglages::saveSection('materiel', $page + ['rapport_atelier' => '1', 'rapport_intervention' => '0']), 'atelier seul : enregistré');
     Essais::egal([], Reglages::saveSection('materiel', $page), 'page sans ces cases (RP absent) : enregistrée');
     Essais::egal([1, 0], [(int) Reglages::get('rapport_atelier'), (int) Reglages::get('rapport_intervention')], '… elles restent comme elles étaient');
-    Reglages::set(['rapport_intervention' => 1]);
+    Reglages::set(['rapport_intervention' => 1, 'types_concernes' => json_encode(Reglages::TYPES)]);
 
     // Page refusée : un menu que la personne vient de vider reste vide, sinon la sauvegarde suivante le remet.
     $types = static function (array $post) use ($page): int {

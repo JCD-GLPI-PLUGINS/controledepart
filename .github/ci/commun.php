@@ -139,7 +139,7 @@ foreach ([$respA, $respB] as $id) {
     (new Group_User())->add(['users_id' => $id, 'groups_id' => $groups_id]);
 }
 Reglages::set(['groupes' => json_encode([$groups_id]), 'lot_min' => 2, 'lot_pct' => 10, 'lot_tous' => 0, 'transition_fin' => '', 'tickets_groupes' => '[]', 'tickets_categories' => '[]',
-    'utilisateurs' => '[]', 'rapport_atelier' => 1, 'rapport_intervention' => 1]);
+    'utilisateurs' => '[]', 'types_concernes' => json_encode(Reglages::TYPES), 'rapport_atelier' => 1, 'rapport_intervention' => 1]);
 $client = $entity('Client exemple');
 $autre  = $entity('Autre client');
 $sous   = $entity('Site du client', $client);
