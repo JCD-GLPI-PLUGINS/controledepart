@@ -24,6 +24,7 @@ class PluginControledepartConfig extends CommonGLPI
         'niveau_neuf'       => 1,
         'niveau_sav'        => 1,
         'groupes'           => '[]',
+        'utilisateurs'      => '[]',
         'libelle_client'    => 'name',
         'entite_defaut'     => 0,
         'types_concernes'   => '["portable","fixe","tout_en_un","autre"]',
@@ -36,6 +37,8 @@ class PluginControledepartConfig extends CommonGLPI
         'numeros_bidons'    => '',
         'tickets_groupes'   => '[]',
         'tickets_categories' => '[]',
+        'rapport_atelier'   => 1,
+        'rapport_intervention' => 1,
         'feuille_active'    => 0,
         'feuille_nom'       => '',
         'feuille_logo'      => 0,
@@ -133,6 +136,13 @@ class PluginControledepartConfig extends CommonGLPI
     {
         $list = json_decode((string) self::get($name), true);
         return is_array($list) ? array_values($list) : [];
+    }
+
+    /** Identifiants reçus d'un menu : entiers positifs, une fois chacun. */
+    private static function identifiants($list): array
+    {
+        $ids = array_map('intval', array_filter(is_array($list) ? $list : [], is_scalar(...)));
+        return array_values(array_unique(array_filter($ids, static fn(int $id): bool => $id > 0)));
     }
 
     public static function set(array $values): void
@@ -261,6 +271,33 @@ class PluginControledepartConfig extends CommonGLPI
         return in_array($type, self::getList('types_concernes'), true);
     }
 
+    /** « Rapports contrôlés » : la liste à remplir est-elle dans le rapport d'atelier de RP ? */
+    public static function rapportAtelier(): bool
+    {
+        return (int) self::get('rapport_atelier') === 1;
+    }
+
+    /**
+     * « Rapports contrôlés » : le rapport d'intervention attend-il la validation ?
+     *
+     * Ouvert depuis le rapport d'atelier (« Le client repart avec »), il en est la suite : l'une ou l'autre case suffit. De même
+     * pour un compte de l'atelier, qui l'ouvre aussi par le scanner ou le bouton flottant.
+     *
+     * @param ?bool $demande demande de signature lue plus tard (tablette, page du client) : était-elle d'un compte de l'atelier ?
+     *                       null : la personne connectée
+     */
+    public static function rapportIntervention(bool $atelier = false, ?bool $demande = null): bool
+    {
+        return (int) self::get('rapport_intervention') === 1 || (self::rapportAtelier() && ($atelier || ($demande ?? self::compteAtelier())));
+    }
+
+    /** Compte de l'atelier : dans RP, il a le rapport d'atelier, sans avoir le rapport d'intervention par son propre bouton. */
+    public static function compteAtelier(): bool
+    {
+        return (int) Session::getLoginUserID() > 0 && Plugin::isPluginActive('rp') && is_callable(['PluginRpAccess', 'canUse'])
+            && PluginRpAccess::canUse('preparation', CREATE) && !PluginRpAccess::canUse('rapport_tech', CREATE);
+    }
+
     /**
      * « Libellé du client » : nom de l'entité, sa description, ou les deux.
      */
@@ -310,20 +347,24 @@ class PluginControledepartConfig extends CommonGLPI
     {
         $values = [];
         foreach (['niveau_neuf', 'niveau_sav', 'transition_fin', 'lot_min', 'lot_pct', 'lot_tous', 'relance_active', 'relance_heures', 'libelle_client', 'entite_defaut',
-                  'numeros_bidons', 'feuille_active', 'feuille_nom'] as $name) {
+                  'numeros_bidons', 'rapport_atelier', 'rapport_intervention', 'feuille_active', 'feuille_nom'] as $name) {
             $values[$name] = self::get($name);
         }
         if ($values['transition_fin'] < date('Y-m-d')) {
             // Finie : la case se décoche, et le prochain enregistrement oublie la date.
             $values['transition_fin'] = '';
         }
-        foreach (['groupes', 'types_concernes', 'tickets_groupes', 'tickets_categories'] as $name) {
-            $values[$name] = self::getList($name);
+        foreach (['groupes', 'utilisateurs', 'types_concernes', 'tickets_groupes', 'tickets_categories'] as $name) {
+            $values[$name] = $name === 'types_concernes' ? self::getList($name) : self::identifiants(self::getList($name));
         }
         if ($errors !== []) {
             // La saisie refusée reste à l'écran : ici les champs simples, plus bas les lignes.
             foreach ($values as $name => $value) {
-                if (isset($_POST[$name]) && is_array($_POST[$name]) === is_array($value)) {
+                if (isset($_POST[$name]) && is_array($value)) {
+                    // Un menu vidé arrive en texte vide, pas en liste.
+                    $list          = is_array($_POST[$name]) ? $_POST[$name] : [];
+                    $values[$name] = $name === 'types_concernes' ? array_values(array_intersect(self::TYPES, array_filter($list, is_string(...)))) : self::identifiants($list);
+                } elseif (isset($_POST[$name]) && !is_array($_POST[$name])) {
                     $values[$name] = $_POST[$name];
                 }
             }
@@ -393,7 +434,7 @@ class PluginControledepartConfig extends CommonGLPI
             default                                                      => isset($tabs[$card]) ? $card : 'niveaux',
         };
 
-        TemplateRenderer::getInstance()->display('@controledepart/config_rubriques.html.twig', [
+        TemplateRenderer::getInstance()->display('@controledepart/config_reglages.html.twig', [
             'web'             => self::webDir(),
             'rev'             => PLUGIN_CONTROLEDEPART_ASSETS_REV,
             'page'            => self::webDir() . '/front/config.form.php',
@@ -407,6 +448,7 @@ class PluginControledepartConfig extends CommonGLPI
             'niveaux'         => PluginControledepartPassage::niveaux(),
             'niveaux_client'  => [0 => __('Comme au-dessus', 'controledepart')] + PluginControledepartPassage::niveaux(),
             'types'           => PluginControledepartListe::types(),
+            'rp'              => Plugin::isPluginActive('rp'),
             'responsables'    => array_map(getUserName(...), PluginControledepartResponsable::liste()),
             'exceptions'      => $exceptions,
             'remplacants'     => $deputies,
@@ -438,7 +480,7 @@ class PluginControledepartConfig extends CommonGLPI
      */
     public static function saveSection(string $section, array $post): array
     {
-        $ints = static fn($list): array => array_values(array_unique(array_filter(array_map('intval', is_array($list) ? $list : []))));
+        $ints = self::identifiants(...);
 
         switch ($section) {
             case 'general':
@@ -479,7 +521,7 @@ class PluginControledepartConfig extends CommonGLPI
                 }
                 $highest = max([$neuf, $sav, ...array_map('max', array_values($exceptions) ?: [[0]])]);
                 if ($highest >= 3 && PluginControledepartResponsable::liste() === []) {
-                    return [__("Le niveau 3 et le niveau 4 demandent au moins un responsable. Choisir un groupe dans « Responsables ».", 'controledepart')];
+                    return [__("Le niveau 3 et le niveau 4 demandent au moins un responsable. Choisir un groupe ou un utilisateur dans « Responsables ».", 'controledepart')];
                 }
                 $end = trim((string) ($post['transition_fin'] ?? ''));
                 if (!empty($post['transition_active'])) {
@@ -498,6 +540,7 @@ class PluginControledepartConfig extends CommonGLPI
 
             case 'responsables':
                 $groups = $ints($post['groupes'] ?? []);
+                $users  = $ints($post['utilisateurs'] ?? []);
                 $people = [];
                 foreach (is_array($post['remplacants'] ?? null) ? $post['remplacants'] : [] as $line) {
                     $user = (int) ($line['users_id'] ?? 0);
@@ -511,10 +554,10 @@ class PluginControledepartConfig extends CommonGLPI
                     }
                     $people[$user] = $end;
                 }
-                if (max(self::highestLevel()) >= 3 && PluginControledepartResponsable::simuler($groups, $people) === []) {
-                    return [__("Il ne resterait aucun responsable, alors qu'un niveau demande une validation. Garder un groupe avec au moins un membre actif, ou passer d'abord au niveau 1 ou 2.", 'controledepart')];
+                if (max(self::highestLevel()) >= 3 && PluginControledepartResponsable::simuler($groups, $people, $users) === []) {
+                    return [__("Il ne resterait aucun responsable, alors qu'un niveau demande une validation. Garder au moins une personne active, dans un groupe ou à son nom, ou passer d'abord au niveau 1 ou 2.", 'controledepart')];
                 }
-                self::set(['groupes' => json_encode($groups)]);
+                self::set(['groupes' => json_encode($groups), 'utilisateurs' => json_encode($users)]);
                 PluginControledepartResponsable::enregistrerRemplacants($people);
                 return [];
 
@@ -540,8 +583,14 @@ class PluginControledepartConfig extends CommonGLPI
                 if ($types === []) {
                     return [__('Garder au moins un type de matériel concerné.', 'controledepart')];
                 }
+                // Absents de la page quand RP n'est pas actif : ils restent comme ils sont.
+                $reports = isset($post['rapport_atelier'], $post['rapport_intervention'])
+                    ? ['rapport_atelier' => empty($post['rapport_atelier']) ? 0 : 1, 'rapport_intervention' => empty($post['rapport_intervention']) ? 0 : 1] : [];
+                if ($reports !== [] && max($reports) === 0) {
+                    return [__('Rapports contrôlés : cocher au moins un des deux rapports.', 'controledepart')];
+                }
                 $label = (string) ($post['libelle_client'] ?? 'name');
-                self::set([
+                self::set($reports + [
                     'types_concernes'    => json_encode($types),
                     'libelle_client'     => in_array($label, ['name', 'comment', 'both'], true) ? $label : 'name',
                     'entite_defaut'      => max(0, (int) ($post['entite_defaut'] ?? 0)),

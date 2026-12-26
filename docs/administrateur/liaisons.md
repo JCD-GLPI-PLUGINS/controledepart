@@ -13,7 +13,7 @@ bloqué en attendant**.
 
 | Outil | Ce qu'il apporte |
 |---|---|
-| **RP** | Le contrôle se fait dans le rapport d'atelier ; le rapport d'intervention attend la validation |
+| **RP** | Le contrôle se fait dans le rapport d'atelier ; le rapport d'intervention attend la validation. Se choisit dans [Rapports contrôlés](reglages.md#rapports-contrôlés) |
 | **Gestion** | La signature d'un bon de livraison attend la validation et enregistre le départ |
 | **Socle** | Les contrôles des PC neufs arrivent tout seuls |
 | **Kiosque** | Au niveau 4, un colis scanné au départ est arrêté si un PC n'est pas validé |
@@ -21,6 +21,8 @@ bloqué en attendant**.
 RP et Gestion se relient tout seuls dès que leur version est assez récente : **RP 3.4.0** et **Gestion 1.9.0**. Rien à régler.
 
 ## Ce qui est contrôlé avec RP et Gestion
+
+Avec les deux cases de [Rapports contrôlés](reglages.md#rapports-contrôlés), cochées au départ :
 
 | Geste | Niveau 3 | Niveau 4 |
 |---|---|---|

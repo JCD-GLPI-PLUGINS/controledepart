@@ -75,7 +75,7 @@ $parties['codes'] = static function () use ($num, $neuf, $client, $autre, $nivea
 
 // ---- Niveaux ----------------------------------------------------------------------------------------------------
 
-$parties['niveaux'] = static function () use ($num, $neuf, $sav, $ticket, $client, $autre, $sous, $niveaux, $login, $admin, $etat, $lire, $ok): void {
+$parties['niveaux'] = static function () use ($num, $neuf, $sav, $ticket, $client, $autre, $sous, $niveaux, $login, $admin, $etat, $lire, $ok, $user, $respA, $DB): void {
     $niveaux(1, 1);
     $login('technicien.a');
     Essais::egal(null, $neuf($num('A'), $client), 'niveau 1 : aucune fiche');
@@ -121,6 +121,25 @@ $parties['niveaux'] = static function () use ($num, $neuf, $sav, $ticket, $clien
     Reglages::set(['groupes' => $groupes]);
     Essais::egal([], Reglages::saveSection('niveaux', ['niveau_neuf' => 4, 'niveau_sav' => 4]), 'niveau 4 accepté avec un responsable');
     Essais::vrai(Reglages::saveSection('responsables', ['groupes' => []]) !== [], 'retirer le dernier responsable au niveau 4 est refusé');
+    // Une personne choisie sans groupe suffit, seule ou avec un groupe.
+    $seule = $user('responsable.c');
+    Essais::egal([], Reglages::saveSection('responsables', ['groupes' => [], 'utilisateurs' => [(string) $seule]]), 'un utilisateur, aucun groupe : accepté au niveau 4');
+    Essais::egal([[$seule], false, true], [Responsable::liste(), Responsable::manque(), Responsable::est($seule)], '… il est responsable');
+    Essais::egal([], Reglages::saveSection('responsables', ['groupes' => Reglages::getList('groupes') ?: json_decode($groupes, true), 'utilisateurs' => [$seule, $seule, $respA]]), 'un groupe et des utilisateurs : accepté');
+    $liste = Responsable::liste();
+    Essais::egal([true, true, count(array_unique($liste))], [in_array($seule, $liste, true), in_array($respA, $liste, true), count($liste)], '… tous responsables, une seule fois chacun');
+    $DB->update('glpi_users', ['is_active' => 0], ['id' => $seule]);
+    Essais::vrai(!Responsable::est($seule), 'compte désactivé : plus responsable');
+    $DB->update('glpi_users', ['is_active' => 1], ['id' => $seule]);
+    // Hors du web, GLPI 11 ne sait pas supprimer un compte : le signal qu'il envoie, puis la ligne.
+    $compte = new User();
+    $compte->getFromDB($seule);
+    Plugin::doHook(\Glpi\Plugin\Hooks::ITEM_PURGE, $compte);
+    $DB->delete('glpi_users', ['id' => $seule]);
+    Essais::egal([$respA], Reglages::getList('utilisateurs'), 'utilisateur supprimé de GLPI : retiré des réglages');
+    Essais::vrai(Reglages::saveSection('responsables', ['groupes' => [], 'utilisateurs' => [$seule]]) !== [], 'un utilisateur supprimé ne suffit pas');
+    Essais::egal([], Reglages::saveSection('responsables', ['groupes' => json_decode($groupes, true)]), 'le groupe seul, comme avant');
+    Essais::egal([], Reglages::getList('utilisateurs'), '… plus d\'utilisateur');
     Essais::vrai(Reglages::saveSection('niveaux', ['niveau_neuf' => 4, 'niveau_sav' => 4, 'transition_active' => 1, 'transition_fin' => '']) !== [], 'transition sans date refusée');
     Essais::egal([], Reglages::saveSection('niveaux', ['niveau_neuf' => 4, 'niveau_sav' => 4, 'transition_active' => 1, 'transition_fin' => date('Y-m-d')]), 'transition jusqu\'à aujourd\'hui');
     Essais::vrai(Reglages::enTransition(), 'transition en cours, dernier jour compris');
@@ -522,12 +541,14 @@ $parties['tickets'] = static function () use ($num, $sav, $ticket, $client, $aut
     (new Ticket())->update(['id' => $t, 'status' => Ticket::ASSIGNED]);
     Essais::egal('en_preparation', $etat($f), 'ticket rouvert : à recontrôler');
     $sav($f['code'], $t);
+    // Un transfert coupe les notifications de GLPI jusqu'à la fin de la requête : on les remet ensuite, une à une ($CFG_GLPI est un objet).
+    $reglages = array_filter(is_array($CFG_GLPI) ? $CFG_GLPI : $CFG_GLPI->getArrayCopy(), static fn(string $k): bool => str_contains($k, 'notifications'), ARRAY_FILTER_USE_KEY);
     (new Ticket())->update(['id' => $t, 'entities_id' => $autre]);
     Essais::egal($autre, (int) $lire($f)['entities_id'], 'ticket changé d\'entité : la fiche suit');
-    // Un transfert coupe les notifications de GLPI jusqu'à la fin de la requête : on les remet pour la suite des essais.
-    $reglages = $CFG_GLPI;
     (new Transfer())->moveItems(['Ticket' => [$t => $t]], $client, ['keep_ticket' => 2, 'keep_history' => 1]);
-    $CFG_GLPI = $reglages;
+    foreach ($reglages as $k => $v) {
+        $CFG_GLPI[$k] = $v;
+    }
     Essais::egal($client, (int) $lire($f)['entities_id'], 'ticket transféré : la fiche suit');
     (new Ticket())->delete(['id' => $t], true);
     Essais::egal([0, 'a_verifier'], [(int) $lire($f)['tickets_id'], $etat($f)], 'ticket supprimé : la fiche reste');
@@ -751,7 +772,7 @@ $parties['lots2'] = static function () use ($num, $neuf, $client, $autre, $nivea
 
 // ---- Client supprimé, groupe supprimé --------------------------------------------------------------------------------
 
-$parties['suppressions'] = static function () use ($num, $neuf, $sav, $ticket, $entity, $niveaux, $login, $admin, $etat, $lire, $groups_id, $suite, $DB): void {
+$parties['suppressions'] = static function () use ($num, $neuf, $sav, $ticket, $entity, $niveaux, $login, $admin, $etat, $lire, $groups_id, $techA, $respA, $suite, $DB): void {
     $niveaux(4, 4);
     foreach ([false, true] as $remplace) {
         $admin();
@@ -786,6 +807,13 @@ $parties['suppressions'] = static function () use ($num, $neuf, $sav, $ticket, $
     $_SESSION['MESSAGE_AFTER_REDIRECT'] = [];
     Essais::vrai(!$group->delete(['id' => $groups_id], true) && countElementsInTable('glpi_groups', ['id' => $groups_id]) === 1, 'groupe des responsables : suppression refusée');
     Essais::vrai(str_contains(json_encode($_SESSION['MESSAGE_AFTER_REDIRECT'], JSON_UNESCAPED_UNICODE), 'autre groupe'), 'le message dit quoi faire');
+    Reglages::set(['utilisateurs' => json_encode([$techA])]);
+    $seul = (int) (new Group())->add(['name' => "Doublé $suite", 'entities_id' => 0, 'is_recursive' => 1]);
+    (new Group_User())->add(['users_id' => $respA, 'groups_id' => $seul]);
+    $garde = Reglages::get('groupes');
+    Reglages::set(['groupes' => json_encode([$seul])]);
+    Essais::vrai((new Group())->delete(['id' => $seul], true), 'groupe des responsables : supprimé quand un utilisateur l\'est aussi');
+    Reglages::set(['groupes' => $garde, 'utilisateurs' => '[]']);
     $_SESSION['MESSAGE_AFTER_REDIRECT'] = [];
     $extra = (int) $group->add(['name' => "Atelier $suite", 'entities_id' => 0, 'is_recursive' => 1]);
     $by    = (int) (new Group())->add(['name' => "Repreneur $suite", 'entities_id' => 0, 'is_recursive' => 1]);
@@ -1361,6 +1389,8 @@ $parties['transition'] = static function () use ($num, $ticket, $client, $niveau
 
 $parties['suivi'] = static function () use ($num, $sav, $ticket, $client, $autre, $niveaux, $login, $admin, $lire, $DB, $prefix): void {
     $login('responsable.a');
+    // GLPI garde les colonnes de la première personne qui a cherché : une vraie page n'en a qu'une.
+    \Glpi\Search\SearchOption::clearSearchOptionCache(PluginControledepartPassage::class);
     $cartes = static function (int $jours = 7): array {
         $found = [];
         foreach (PluginControledepartSuivi::donnees($jours)['cartes'] as $card) {
@@ -1437,7 +1467,7 @@ $parties['suivi'] = static function () use ($num, $sav, $ticket, $client, $autre
 
 $parties['gestion'] = static function () use ($num, $sav, $ticket, $client, $niveaux, $login, $etat, $lire, $DB, $prefix): void {
     if (!Plugin::isPluginActive('gestion')) {
-        echo "       (Gestion n'est pas installé : partie passée)\n";
+        dire("       (Gestion n'est pas installé : partie passée)");
         return;
     }
     require_once PLUGIN_GESTION_DIR . '/vendor/autoload.php';
@@ -1637,6 +1667,179 @@ $parties['occupe'] = static function () use ($num, $sav, $ticket, $client, $nive
     Moteur::reprendreTickets();
     $f = $lire($a);
     Essais::egal(['parti', date('Y-m-d H:i:s', $time), 1, 0], [$f['statut'], $f['date_sortie'], (int) $f['depart_non_controle'], countElementsInTable($prefix . 'reprises', ['action' => 'depart'])], 'repris ensuite, à l\'heure de la signature');
+};
+
+// ---- Rapports contrôlés, onglet du ticket -----------------------------------------------------------------------
+
+$parties['rapports'] = static function () use ($num, $sav, $client, $ticket, $niveaux, $login, $admin, $etat, $mails, $suite, $prefix, $DB): void {
+    $serie  = static fn(string $code): string => "PC portable\nNuméro de série : $code";
+    $i      = 0;
+    $bon    = static function (string $texte) use (&$i, $suite): array {
+        return ['numero' => 'BLR' . $suite . ++$i, 'texte' => $texte];
+    };
+    $avant  = static fn(array $sujet): bool => PluginControledepartPasserelle::avantSignature($sujet, 'Essai')['autorise'];
+    $peut   = static fn(array $sujet): bool => PluginControledepartPasserelle::peutPartir($sujet)['autorise'];
+    $carte  = static fn(int $t, string $contexte, array $o = []): bool => PluginControledepartPasserelle::carte($t, $contexte, $o) !== '';
+    $refus  = static fn(int $t): int => countElementsInTable($prefix . 'evenements', ['tickets_id' => $t, 'action' => 'refus_depart']);
+    $niveaux(4, 4);
+    $login('technicien.a');
+    $t = $ticket($client);
+    $a = $sav($num('A'), $t);
+
+    // Les deux cases, comme à l'installation.
+    Essais::egal([1, 1], [Reglages::rapportAtelier() ? 1 : 0, Reglages::rapportIntervention() ? 1 : 0], 'au départ : les deux rapports');
+    Essais::egal([false, false, true, true], [$avant(['tickets_id' => $t]), $peut(['tickets_id' => $t]), $carte($t, 'rapport'), $carte($t, 'atelier')], 'les deux rapports attendent');
+
+    // Rapport d'atelier seul.
+    Reglages::set(['rapport_intervention' => 0]);
+    $n = $refus($t);
+    Essais::egal([true, true, false], [$avant(['tickets_id' => $t]), $peut(['tickets_id' => $t]), $carte($t, 'rapport')], 'rapport d\'intervention décoché : signature libre, aucune fenêtre');
+    Essais::egal($n, $refus($t), '… aucun refus noté');
+    Essais::egal([false, true, true], [$avant(['tickets_id' => $t, 'atelier' => true]), $carte($t, 'rapport', ['atelier' => true]), $carte($t, 'atelier')], '… « Le client repart avec » et le rapport d\'atelier attendent toujours');
+    $e = PluginControledepartPasserelle::etat($t);
+    Essais::egal([false, ['atelier' => true, 'intervention' => false]], [$e['autorise'], $e['rapports']], '… l\'état dit que le PC n\'est pas validé, et ce qui est contrôlé');
+    Essais::egal(['vide' => true, 'ferme' => false], PluginControledepartCarte::etat($t, 'rapport', []), '… une fenêtre déjà ouverte s\'efface');
+
+    // Ses bons restent contrôlés, et eux seuls.
+    $ba = $bon($serie($a['code']));
+    Essais::egal([false, true], [$avant(['tickets_id' => $t, 'bons' => [$ba]]), $carte($t, 'rapport', ['bons' => [$ba]])], 'rapport et bon du PC pas validé : refusé');
+    $b = $sav($num('B'), $t);
+    $login('responsable.a');
+    Moteur::valider((int) $b['id'], 0, []);
+    $login('technicien.a');
+    $bb = $bon($serie($b['code']));
+    Essais::vrai($avant(['tickets_id' => $t, 'bons' => [$bb], 'autres' => [$ba]]), 'rapport et bon du PC validé : se signe, l\'autre PC a son bon');
+
+    // Le départ s'enregistre quand même.
+    $r = null;
+    $m = $mails('non_controle', static function () use (&$r, $t): void {
+        $r = PluginControledepartPasserelle::enregistrerSortie(['tickets_id' => $t], ['source' => 'essai', 'mode' => 'signature']);
+    });
+    Essais::egal([[(int) $a['id']], 'parti', 'parti'], [$r['non_autorises'], $etat($a), $etat($b)], 'signé : les deux PC sont partis, un sans validation');
+    Essais::vrai($m >= 1, '… les responsables sont prévenus', $m);
+
+    // Droit de l'atelier seul : le même rapport, ouvert par le scanner ou le bouton flottant, reste contrôlé.
+    $t = $ticket($client);
+    $a = $sav($num('C'), $t);
+    if (Plugin::isPluginActive('rp') && is_callable(['PluginRpAccess', 'canUse'])) {
+        $had    = $_SESSION['glpiactiveprofile'];
+        $compte = static function (int $intervention, int $atelier): void {
+            foreach (['rapport_tech' => $intervention, 'preparation' => $atelier] as $name => $on) {
+                $_SESSION['glpiactiveprofile'][PluginRpAccess::getFeatures()[$name]['right']] = $on ? ALLSTANDARDRIGHT : 0;
+            }
+        };
+        $compte(1, 1);
+        Essais::egal([true, false], [$avant(['tickets_id' => $t]), $carte($t, 'rapport')], 'droit du rapport d\'intervention : libre');
+        $compte(0, 1);
+        Essais::egal([false, true, true], [$avant(['tickets_id' => $t]), $carte($t, 'rapport'), PluginControledepartPasserelle::etat($t)['rapports']['intervention']], 'droit de l\'atelier seul : contrôlé');
+        // Une demande de signature se juge avec le compte qui l'a faite, pas avec celui de la tablette ou du secrétariat.
+        Essais::egal([true, false], [$peut(['tickets_id' => $t, 'par_atelier' => false]), $peut(['tickets_id' => $t, 'par_atelier' => true])], 'demande de la hotline, lue par l\'atelier : libre ; de l\'atelier : attend');
+        $compte(0, 0);
+        Essais::vrai($peut(['tickets_id' => $t]), 'ni l\'un ni l\'autre (tablette, secrétariat) : libre');
+        foreach (['rp' => 'PluginRpDepart', 'gestion' => 'PluginGestionDepart'] as $plugin => $class) {
+            if (!Plugin::isPluginActive($plugin) || !is_callable([$class, 'marquer'])) {
+                continue;
+            }
+            $lue = static function (array $demande) use ($class, $compte, $t): array {
+                $compte(0, 0);
+                $request = ['kind' => $class === 'PluginRpDepart' ? 'rp' : 'combined', 'tickets_id' => $t, 'payload' => json_encode($demande)];
+                return [$class::demandeBloquee($request), $class !== 'PluginGestionDepart' ? null : $class::refusTablette($t, json_encode($demande + ['report_type' => 'rapport']), false) !== ''];
+            };
+            $non  = $class === 'PluginRpDepart' ? null : false;
+            $oui  = $class === 'PluginRpDepart' ? null : true;
+            $compte(1, 0);
+            Essais::egal([false, $non], $lue($class::marquer(['Form' => 'FormRapport', 'cd_par_atelier' => 1])), "$plugin, demande de la hotline : la tablette et le client peuvent signer");
+            $compte(0, 1);
+            Essais::egal([true, $oui], $lue($class::marquer(['Form' => 'FormRapport'])), "$plugin, demande de l'atelier : elle attend");
+            if ($class === 'PluginGestionDepart') {
+                $DB->insert('glpi_plugin_gestion_surveys', ['tickets_id' => $t, 'entities_id' => $client, 'url_bl' => 'PDF/bl/', 'bl' => "BLF$suite", 'bl_number' => "BLF$suite", 'signed' => 0, 'doc_id' => 0, 'save' => 'Local', 'date_creation' => date('Y-m-d H:i:s')]);
+                $bl = (int) $DB->insertId();
+                $compte(1, 0);
+                Essais::egal([true, false], [$class::refusTablette($t, null, false) !== '', $class::refusTablette($t, json_encode(['report_type' => 'rapport', 'bl_ids' => []]), false) !== ''], 'tablette, bons pas nommés : contrôlés quand même ; rapport seul : libre');
+                $DB->delete('glpi_plugin_gestion_surveys', ['id' => $bl]);
+            }
+            Reglages::set(['rapport_intervention' => 1]);
+            Essais::egal([true, $oui], $lue(['Form' => 'FormRapport']), "$plugin, les deux rapports contrôlés : toute demande attend");
+            Reglages::set(['rapport_intervention' => 0]);
+        }
+        $_SESSION['glpiactiveprofile'] = $had;
+    }
+    if (Plugin::isPluginActive('rp') && Plugin::isPluginActive('gestion') && is_callable(['PluginRpTicketActions', 'build'])) {
+        // Rapport libre, bon qui attend : l'étape proposée est le rapport.
+        (new TicketTask())->add(['tickets_id' => $t, 'content' => 'Réparation', 'users_id_tech' => (int) Session::getLoginUserID()]);
+        $next = static function () use ($t): array {
+            $all = PluginRpTicketActions::build($t);
+            return [$all['next'], array_values(array_column(array_filter($all['actions'], static fn(array $one): bool => !empty($one['primary'])), 'key'))];
+        };
+        Essais::egal(['rapport', ['rapport']], $next(), 'étape suivante, sans bon : le rapport');
+        $DB->insert('glpi_plugin_gestion_surveys', ['tickets_id' => $t, 'entities_id' => $client, 'url_bl' => 'PDF/bl/', 'bl' => "BLE$suite", 'bl_number' => "BLE$suite", 'signed' => 0, 'doc_id' => 0, 'save' => 'Local', 'date_creation' => date('Y-m-d H:i:s')]);
+        $bl = (int) $DB->insertId();
+        Essais::egal(['rapport', ['rapport']], $next(), '… avec un bon qui attend : encore le rapport');
+        Reglages::set(['rapport_intervention' => 1]);
+        Essais::egal([null, []], $next(), '… les deux rapports contrôlés : rien à signer avant la validation');
+        Reglages::set(['rapport_intervention' => 0]);
+        $DB->delete('glpi_plugin_gestion_surveys', ['id' => $bl]);
+    }
+
+    // Rapport d'intervention seul.
+    Reglages::set(['rapport_atelier' => 0, 'rapport_intervention' => 1]);
+    Essais::egal([false, false, true, false], [$avant(['tickets_id' => $t]), $avant(['tickets_id' => $t, 'atelier' => true]), $carte($t, 'rapport'), $carte($t, 'atelier')], 'rapport d\'atelier décoché : sa fenêtre n\'a plus la liste, l\'intervention attend');
+    $u = $ticket($client);
+    PluginControledepartPasserelle::enregistrerDepuisRapport($u, [['serial' => $num('D'), 'marque' => '', 'modele' => '', 'avant' => '']], []);
+    Essais::egal([0, []], [countElementsInTable(Fiche::getTable(), ['tickets_id' => $u]), PluginControledepartPasserelle::pourRapport($t)], '… il s\'envoie sans contrôle, et n\'imprime rien');
+    Reglages::set(['rapport_atelier' => 1]);
+    Essais::vrai(PluginControledepartPasserelle::pourRapport($t) !== [], '… case remise : le résultat s\'imprime');
+
+    // Enregistrement : au moins un des deux ; absents de la page, ils ne changent pas.
+    $admin();
+    $page = ['types_concernes' => ['portable', 'fixe', 'tout_en_un']];
+    Essais::vrai(str_contains(implode(' ', Reglages::saveSection('materiel', $page + ['rapport_atelier' => '0', 'rapport_intervention' => '0'])), 'au moins un'), 'aucun rapport : refusé');
+    Essais::egal([1, 1], [(int) Reglages::get('rapport_atelier'), (int) Reglages::get('rapport_intervention')], '… rien n\'a changé');
+    Essais::egal([], Reglages::saveSection('materiel', $page + ['rapport_atelier' => '1', 'rapport_intervention' => '0']), 'atelier seul : enregistré');
+    Essais::egal([], Reglages::saveSection('materiel', $page), 'page sans ces cases (RP absent) : enregistrée');
+    Essais::egal([1, 0], [(int) Reglages::get('rapport_atelier'), (int) Reglages::get('rapport_intervention')], '… elles restent comme elles étaient');
+    Reglages::set(['rapport_intervention' => 1]);
+
+    // Page refusée : un menu que la personne vient de vider reste vide, sinon la sauvegarde suivante le remet.
+    $types = static function (array $post) use ($page): int {
+        $keep  = $_POST;
+        $_POST = $post + ['section' => 'materiel', 'rapport_atelier' => '0', 'rapport_intervention' => '0'];
+        ob_start();
+        Reglages::afficher(['Essai'], '', 'materiel');
+        $html  = (string) ob_get_clean();
+        $_POST = $keep;
+        return preg_match('/<select[^>]*types_concernes\[\][^>]*>.*?<\/select>/s', $html, $found) === 1 ? preg_match_all('/<option[^>]*\sselected/', $found[0]) : -1;
+    };
+    Essais::egal([0, 1], [$types(['types_concernes' => '']), $types(['types_concernes' => ['fixe']])], 'refus : la saisie reste à l\'écran, menu vidé compris');
+    Essais::egal(1, $types(['types_concernes' => ['fixe', ['x'], 'inconnu'], 'utilisateurs' => [['2'], '', '-5'], 'groupes' => [['2']]]), '… un envoi abîmé n\'arrête pas la page');
+    $avant5 = (string) Reglages::get('utilisateurs');
+    Reglages::saveSection('responsables', ['groupes' => Reglages::getList('groupes'), 'utilisateurs' => ['-5', ['2'], '0']]);
+    Essais::egal('[]', (string) Reglages::get('utilisateurs'), 'identifiants impossibles : jamais enregistrés');
+    Reglages::set(['utilisateurs' => $avant5]);
+
+    // Onglet du ticket : partout, puis sur les seuls tickets d'atelier quand ils sont choisis.
+    $onglet = static function (int $t): bool {
+        $item = new Ticket();
+        $item->getFromDB($t);
+        return (new Lien())->getTabNameForItem($item) !== '';
+    };
+    $atelier = (int) (new Group())->add(['name' => "Atelier $suite", 'entities_id' => 0, 'is_recursive' => 1, 'is_assign' => 1, 'is_watcher' => 1, 'is_requester' => 1]);
+    $vide    = $ticket($client);
+    Essais::vrai($onglet($vide), 'tickets d\'atelier pas choisis : l\'onglet est sur tous');
+    Reglages::set(['tickets_groupes' => json_encode([$atelier])]);
+    $sien = $ticket($client, ['_groups_id_assign' => $atelier]);
+    $vu   = $ticket($client, ['_groups_id_observer' => $atelier]);
+    $dem  = $ticket($client, ['_groups_id_requester' => $atelier]);
+    Essais::egal([1, 1, 1], array_map(static fn(int $t): int => countElementsInTable('glpi_groups_tickets', ['tickets_id' => $t, 'groups_id' => $atelier]), [$sien, $vu, $dem]), 'groupe attribué, observateur, demandeur');
+    Essais::egal([true, false, false], [Lien::estAtelier($sien), Lien::estAtelier($vu), Lien::estAtelier($dem)], '… seul le groupe attribué fait un ticket d\'atelier');
+    Essais::egal([true, false, false, false, true], [$onglet($sien), $onglet($vu), $onglet($dem), $onglet($vide), $onglet($t)], 'onglet : ticket d\'atelier, ou PC suivi');
+    Essais::egal([4, 0, 0], [Lien::reponseAttendue($sien), Lien::reponseAttendue($vu), Lien::reponseAttendue($vide)], 'contrôle attendu sur le seul ticket d\'atelier');
+    Essais::vrai(!str_contains(PluginControledepartCarte::fauxNumero('0000', $vide), 'onglet') && str_contains(PluginControledepartCarte::fauxNumero('0000', $sien), 'onglet'), 'le message n\'envoie pas vers un onglet absent');
+    Lien::declarerSansMateriel($vide);
+    Essais::vrai($onglet($vide), '« Aucun matériel concerné » : l\'onglet est là, c\'est où la réponse s\'annule');
+    Lien::annulerSansMateriel($vide);
+    Essais::vrai(!$onglet($vide), '… annulée : plus d\'onglet');
+    Reglages::set(['tickets_groupes' => '[]']);
 };
 
 lancer($parties, array_slice($argv ?? [], 1));

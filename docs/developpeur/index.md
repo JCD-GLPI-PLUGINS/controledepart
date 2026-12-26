@@ -17,7 +17,7 @@ aucune dépendance ajoutée.
 | `inc/moteur.class.php` | **Toutes** les écritures de fiches, lots, tirages, départs. Un seul endroit décide d'un changement d'état |
 | `inc/decision.class.php` | La réponse à « ce PC peut-il partir ? ». Lecture seule, une seule règle pour tous les écrans |
 | `inc/code.class.php` | Reconnaissance des codes scannés, faux numéros, numéros internes, code-barres Code 128 |
-| `inc/passerelle.class.php` | **La seule classe que RP et Gestion appellent** : `peutPartir`, `avantSignature`, `enregistrerSortie`, `archiver`, `carte`, `enregistrerDepuisRapport`, `pourRapport` |
+| `inc/passerelle.class.php` | **La seule classe que RP et Gestion appellent** : `peutPartir`, `avantSignature`, `enregistrerSortie`, `archiver`, `carte`, `enregistrerDepuisRapport`, `pourRapport`, `etat`, `compteAtelier` |
 | `inc/carte.class.php` | La carte posée dans leurs fenêtres, et l'enregistrement de ses réponses |
 | `inc/liste.class.php` | Listes de points, motifs, lecture des réponses |
 | `inc/config.class.php` | Réglages (`glpi_configs`, contexte `plugin:controledepart`), niveaux, exceptions |
@@ -114,6 +114,8 @@ PluginControledepartPasserelle::enregistrerSortie($sujet, ['source' => 'gestion'
 | Rapport et bon ensemble | Un seul `avantSignature` avec le ticket **et** les bons |
 | Bon signé seul | `'rapport' => false` : un PC du ticket qui est sur un autre bon ne l'arrête pas |
 | Refus | `motifs` donne le code de chaque raison (`a_verifier`, `bl_different`, `retour_constructeur`…). À l'écran, montrer `message` |
+| Demande de signature, lue plus tard par la tablette ou le client | Garder `compteAtelier()` côté serveur avec la demande, puis le redonner : `'par_atelier' => true` ou `false`. Sinon, c'est le compte connecté qui compte |
+| Rapport d'intervention non contrôlé | `etat()` : `autorise` parle du PC, quel que soit le réglage. `rapports['intervention']` à faux : ce rapport se signe sans attendre, seuls les bons attendent |
 | Tâche créée quand tout est prêt | `etat()` : attendre tant que `constructeur` est vrai, le PC est parti chez le constructeur et pas encore revenu |
 | Numéro corrigé pendant qu'une fenêtre est ouverte | `numeros()` rend les anciens numéros du ticket et le bon |
 | Moteur occupé | `enregistrerSortie` rend `plus_tard` à vrai : le départ est dans `reprises`, la tâche automatique le reprend |

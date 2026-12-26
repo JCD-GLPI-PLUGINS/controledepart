@@ -10,7 +10,7 @@ nav_order: 6
 |---|---|
 | Le menu **Contrôle départ** n'apparaît pas | Le droit **Contrôles : Lecture** du profil, puis se reconnecter |
 | Personne ne peut valider, ou « Aucun responsable actif » | **Réglages → Responsables** : la ligne « Responsables aujourd'hui ». Un compte désactivé ou un groupe vidé n'y est plus |
-| Le groupe des responsables ne se supprime pas | C'est le dernier : en choisir un autre dans **Réglages → Responsables**, puis recommencer |
+| Le groupe des responsables ne se supprime pas | Sans lui, plus personne ne pourrait valider : choisir un autre groupe, ou un utilisateur, dans **Réglages → Responsables**, puis recommencer |
 | Les niveaux 3 et 4 sont refusés | Aucun responsable n'est choisi |
 | Aucun mail | Les notifications de GLPI sont actives, le compte a une adresse, le modèle est actif dans **Configuration → Notifications** |
 | Pas de rappel | La tâche automatique `relance`, et l'heure : le rappel attend les heures d'ouverture du calendrier de l'entité |
@@ -18,7 +18,9 @@ nav_order: 6
 | Un ticket « En attente » ne se résout plus tout seul | Un de ses PC n'est pas validé : le délai automatique de GLPI est arrêté pour ce ticket, et c'est écrit dans son historique |
 | Un client a été supprimé de GLPI | Ses PC passent au client choisi en remplacement. Sans remplacement, ils sont « à compléter », avec l'ancien nom sur la fiche |
 | Un PC est chez le mauvais client | **Corriger le client ou le modèle**, sur la fiche |
-| La carte n'apparaît pas dans RP ou Gestion | Leur version (**Réglages → Liaisons**), puis Ctrl+F5 dans le navigateur |
+| La carte n'apparaît pas dans RP ou Gestion | Leur version (**Réglages → Liaisons**), les cases de **Matériel → Rapports contrôlés**, puis Ctrl+F5 dans le navigateur |
+| La hotline est arrêtée sur ses rapports d'intervention | Décocher **Rapport d'intervention** dans **Matériel → Rapports contrôlés** |
+| L'onglet **Contrôle départ** manque sur un ticket | Le droit **Contrôles : Lecture** du profil, et le niveau SAV de ce client : au niveau 1, pas d'onglet. Sinon, **Matériel → Tickets d'atelier** est rempli, et ce ticket n'est ni attribué à ces groupes, ni dans ces catégories |
 | La signature reste fermée après la validation | Attendre 10 secondes, ou recharger. Un autre PC du même envoi attend peut-être : la carte le nomme |
 | « Contrôle départ est occupé » | Un autre enregistrement dure trop longtemps. Le départ est repris par la tâche automatique `relance`. Fréquent : regarder si elle tourne en mode CLI |
 | Un bon est « non vérifiable » | Aucun numéro de série lisible dans son PDF (image, polices spéciales), ou PDF pas encore sur le serveur. Il ne bloque pas pour cette raison |

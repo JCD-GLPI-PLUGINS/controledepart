@@ -16,8 +16,8 @@ Tout est dans **Gestion → Contrôle départ**. Scanner un numéro de série ou
 |---|---|
 | **PC neuf** | **Nouveau contrôle**, scanner, choisir le client et le bon de commande, répondre à la liste, **Demander la validation**. Avec un bon de commande, le mail part au dernier PC : indiquer la quantité, ou appuyer sur **Lot terminé** |
 | **PC neuf préparé avec Socle** | Socle relié à GLPI : le contrôle se fait dans Socle, rien à refaire ici. Pas encore relié : **Nouveau contrôle**, comme un PC neuf |
-| **SAV, avec le plugin RP** | Faire le **rapport d'atelier** comme d'habitude : la liste est dedans |
-| **SAV, sans RP** | Dans le ticket, onglet **Contrôle départ**, **Nouveau contrôle** |
+| **SAV, avec le plugin RP** | Faire le **rapport d'atelier** comme d'habitude : la liste est dedans. Pas de liste ? **Nouveau contrôle**, comme sans RP |
+| **SAV, sans RP** | Dans le ticket, onglet **Contrôle départ**, **Nouveau contrôle**. Pas d'onglet : **Gestion → Contrôle départ → Nouveau contrôle**, avec le numéro du ticket |
 | **Un point ne va pas** | Répondre **Défaut**, corriger le PC, puis **Refaire le contrôle** |
 | **PC refusé** | Le mail dit pourquoi. Corriger, puis **Refaire le contrôle** |
 

@@ -5,7 +5,8 @@ if (!defined('GLPI_ROOT')) {
 }
 
 /**
- * Responsables : les membres actifs des groupes choisis dans les réglages, et les remplaçants jusqu'à leur date de fin.
+ * Responsables : les membres actifs des groupes et les utilisateurs choisis dans les réglages, et les remplaçants jusqu'à leur
+ * date de fin.
  * Le même droit sert à valider, refuser et forcer. Vérifié à chaque action, côté serveur.
  */
 class PluginControledepartResponsable
@@ -13,7 +14,7 @@ class PluginControledepartResponsable
     /** @return int[] utilisateurs responsables aujourd'hui */
     public static function liste(): array
     {
-        return self::simuler(PluginControledepartConfig::getList('groupes'), self::remplacants());
+        return self::simuler(PluginControledepartConfig::getList('groupes'), self::remplacants(), PluginControledepartConfig::getList('utilisateurs'));
     }
 
     public static function est(?int $users_id = null): bool
@@ -47,18 +48,19 @@ class PluginControledepartResponsable
     }
 
     /**
-     * Qui serait responsable avec ces groupes et ces remplaçants ? Comptes désactivés, supprimés ou hors dates écartés.
+     * Qui serait responsable avec ces groupes, ces remplaçants et ces utilisateurs ? Comptes désactivés, supprimés ou hors dates écartés.
      *
      * @param int[]             $groups
-     * @param array<int,string> $people
+     * @param array<int,string> $people remplaçant => date de fin
+     * @param int[]             $users
      * @return int[]
      */
-    public static function simuler(array $groups, array $people): array
+    public static function simuler(array $groups, array $people, array $users = []): array
     {
         global $DB;
 
         $today = date('Y-m-d');
-        $ids   = array_keys(array_filter($people, static fn(string $end): bool => $end >= $today));
+        $ids   = [...array_keys(array_filter($people, static fn(string $end): bool => $end >= $today)), ...$users];
         if ($groups !== []) {
             foreach ($DB->request(['SELECT' => 'users_id', 'FROM' => 'glpi_groups_users', 'WHERE' => ['groups_id' => $groups]]) as $row) {
                 $ids[] = (int) $row['users_id'];
@@ -123,11 +125,11 @@ class PluginControledepartResponsable
     public static function avantPurgeGroupe(Group $group): void
     {
         if (max(PluginControledepartConfig::highestLevel()) < 3 || !in_array($group->getID(), PluginControledepartConfig::getList('groupes'), true)
-            || self::manque() || self::simuler(self::sansGroupe('groupes', $group), self::remplacants()) !== []) {
+            || self::manque() || self::simuler(self::sansGroupe('groupes', $group), self::remplacants(), PluginControledepartConfig::getList('utilisateurs')) !== []) {
             return;
         }
         Session::addMessageAfterRedirect(
-            htmlescape(__('Ce groupe est celui des responsables de Contrôle départ : sans lui, plus personne ne peut valider un PC. Choisir d\'abord un autre groupe dans la configuration de Contrôle départ.', 'controledepart')),
+            htmlescape(__('Ce groupe est celui des responsables de Contrôle départ : sans lui, plus personne ne peut valider un PC. Choisir d\'abord un autre groupe, ou un utilisateur, dans la configuration de Contrôle départ.', 'controledepart')),
             true,
             ERROR
         );
@@ -146,6 +148,10 @@ class PluginControledepartResponsable
         global $DB;
         foreach (['remplacants', 'correspondances'] as $table) {
             $DB->delete(PluginControledepartSchema::PREFIX . $table, ['users_id' => $user->getID()]);
+        }
+        $users = PluginControledepartConfig::getList('utilisateurs');
+        if (in_array($user->getID(), $users, true)) {
+            PluginControledepartConfig::set(['utilisateurs' => json_encode(array_values(array_diff($users, [$user->getID()])))]);
         }
     }
 }

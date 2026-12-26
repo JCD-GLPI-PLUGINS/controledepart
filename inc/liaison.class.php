@@ -141,7 +141,12 @@ class PluginControledepartLiaison
         $key                  = static fn(string $text): array => ['ok' => '', 'attente' => __('Coller la clé dans l\'outil, puis tester la liaison.', 'controledepart'), 'absent' => $text];
 
         $rows = [
-            ['RP', $rp, $rpv, self::RP_MIN, __('Le contrôle se fait dans le rapport d\'atelier, et le rapport d\'intervention attend la validation.', 'controledepart'),
+            ['RP', $rp, $rpv, self::RP_MIN, match (true) {
+                !PluginControledepartConfig::rapportAtelier() => __('Le rapport d\'intervention attend la validation. Les contrôles de SAV se font avec « Nouveau contrôle ».', 'controledepart'),
+                (int) PluginControledepartConfig::get('rapport_intervention') !== 1
+                                                              => __('Le contrôle se fait dans le rapport d\'atelier, et « Le client repart avec » attend la validation.', 'controledepart'),
+                default                                       => __('Le contrôle se fait dans le rapport d\'atelier, et le rapport d\'intervention attend la validation.', 'controledepart'),
+            },
                 $update('RP', self::RP_MIN)[$rp],
                 __('Les rapports signés dans RP ne sont pas bloqués. Les contrôles de SAV se font ici, avec « Nouveau contrôle ».', 'controledepart')],
             ['Gestion', $gestion, $gestionv, self::GESTION_MIN, __('La signature d\'un bon de livraison attend la validation, et enregistre le départ.', 'controledepart'),
