@@ -18,7 +18,7 @@ bloqué en attendant**.
 | **Socle** | Les contrôles des PC neufs arrivent tout seuls |
 | **Kiosque** | Au niveau 4, un colis scanné au départ est arrêté si un PC n'est pas validé |
 
-RP et Gestion se relient tout seuls dès que leur version est assez récente : **RP 3.3.12** et **Gestion 1.8.12**. Rien à régler.
+RP et Gestion se relient tout seuls dès que leur version est assez récente : **RP 3.4.0** et **Gestion 1.9.0**. Rien à régler.
 
 ## Ce qui est contrôlé avec RP et Gestion
 

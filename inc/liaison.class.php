@@ -16,8 +16,8 @@ class PluginControledepartLiaison
     public const DROITS = ['socle' => ['controles', 'evenements', 'etat'], 'kiosque' => ['etat', 'sorties', 'liste']];
 
     /** Première version de chaque plugin qui sait parler à Contrôle départ. */
-    public const RP_MIN      = '3.3.12';
-    public const GESTION_MIN = '1.8.12';
+    public const RP_MIN      = '3.4.0';
+    public const GESTION_MIN = '1.9.0';
 
     private static function table(): string
     {

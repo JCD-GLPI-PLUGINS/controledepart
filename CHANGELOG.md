@@ -12,9 +12,9 @@ Première version.
 - Départ forcé avec un motif, même pour un PC sans fiche ; départ annulé ; fiche fermée sans départ.
 - Ticket : il ne se résout pas tant qu'un de ses PC n'est pas validé (niveau 4). Les PC suivent un ticket rouvert, transféré ou fusionné.
 - Client ou groupe supprimé de GLPI : aucun PC orphelin, et toujours un responsable.
-- Avec **RP** 3.3.12 : la liste se remplit dans le rapport d'atelier, le rapport d'intervention attend la validation, la tâche de
+- Avec **RP** 3.4.0 : la liste se remplit dans le rapport d'atelier, le rapport d'intervention attend la validation, la tâche de
   livraison se crée quand tous les PC du ticket sont validés.
-- Avec **Gestion** 1.8.12 : un bon ne se signe que si son PC est validé, sur place, sur tablette ou à distance. Le départ
+- Avec **Gestion** 1.9.0 : un bon ne se signe que si son PC est validé, sur place, sur tablette ou à distance. Le départ
   s'enregistre tout seul. Hors ligne et transporteur : jamais bloqués, toujours tracés.
 - Outils reliés, avec une clé par outil : un serveur de déploiement envoie ses contrôles et ses réinstallations, un poste de scan
   demande si un colis peut partir et enregistre le départ. Client inconnu : proposé, jamais choisi tout seul.
