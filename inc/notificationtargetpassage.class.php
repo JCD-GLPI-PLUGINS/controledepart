@@ -218,7 +218,7 @@ class PluginControledepartNotificationTargetPassage extends NotificationTarget
     /**
      * Modèle utilisé aujourd'hui par chaque mail : celui de la notification de GLPI, seul endroit où il est rangé.
      *
-     * @return array<string,array{nom:string,notification:int,lien:int,modele:int}> événement => modèle
+     * @return array<string,array{nom:string,notification:int,actif:bool,lien:int,modele:int}> événement => modèle (0 : aucun, le mail ne part pas)
      */
     public static function choix(): array
     {
@@ -226,36 +226,69 @@ class PluginControledepartNotificationTargetPassage extends NotificationTarget
 
         $list = [];
         foreach ((new self())->getEvents() as $event => $name) {
-            $row = $DB->request(['SELECT' => 'id', 'FROM' => 'glpi_notifications', 'WHERE' => ['itemtype' => PluginControledepartPassage::class, 'event' => $event], 'ORDER' => 'id', 'LIMIT' => 1])->current();
+            $row = $DB->request(['SELECT' => ['id', 'is_active'], 'FROM' => 'glpi_notifications', 'WHERE' => ['itemtype' => PluginControledepartPassage::class, 'event' => $event],
+                'ORDER' => ['is_active DESC', 'id'], 'LIMIT' => 1])->current();
             if ($row === null) {
                 continue;
             }
             $link = $DB->request(['FROM' => 'glpi_notifications_notificationtemplates', 'WHERE' => ['notifications_id' => (int) $row['id'], 'mode' => Notification_NotificationTemplate::MODE_MAIL], 'ORDER' => 'id', 'LIMIT' => 1])->current();
-            $list[$event] = ['nom' => $name, 'notification' => (int) $row['id'], 'lien' => (int) ($link['id'] ?? 0), 'modele' => (int) ($link['notificationtemplates_id'] ?? 0)];
+            $id   = (int) ($link['notificationtemplates_id'] ?? 0);
+            $list[$event] = ['nom' => $name, 'notification' => (int) $row['id'], 'actif' => (bool) $row['is_active'], 'lien' => (int) ($link['id'] ?? 0),
+                'modele' => countElementsInTable('glpi_notificationtemplates', ['id' => $id]) > 0 ? $id : 0];
         }
+        return $list;
+    }
+
+    /** @return array<string,string> balises utilisables dans un modèle, quel que soit son type */
+    public static function balises(): array
+    {
+        $list = [];
+        foreach ((new self())->getTags()[NotificationTarget::TAG_VALUE] ?? [] as $tag => $data) {
+            if (preg_match('/^##FOREACH (FIRST|LAST)/', $tag) !== 1) {
+                $list[$tag] = (string) $data['label'];
+            }
+        }
+        ksort($list);
         return $list;
     }
 
     /** Enregistre les modèles choisis (champs « mail_… »). @return string[] erreurs */
     public static function choisir(array $post): array
     {
+        global $CFG_GLPI;
+
         $changes = [];
         foreach (self::choix() as $event => $mail) {
-            $id = (int) ($post['mail_' . $event] ?? 0);
+            $id = is_scalar($post['mail_' . $event] ?? null) ? (int) $post['mail_' . $event] : 0;
             if ($id <= 0 || $id === $mail['modele']) {
                 continue;
             }
-            if (countElementsInTable('glpi_notificationtemplates', ['id' => $id, 'itemtype' => PluginControledepartPassage::class]) === 0) {
+            if (countElementsInTable('glpi_notificationtemplates', ['id' => $id]) === 0) {
                 return [sprintf(__('%s : ce modèle de mail n\'existe plus. En choisir un autre.', 'controledepart'), $mail['nom'])];
+            }
+            // GLPI n'envoie rien, sans le dire, quand un modèle n'a pas de texte pour la personne.
+            if (countElementsInTable('glpi_notificationtemplatetranslations', ['notificationtemplates_id' => $id, 'language' => ['', $CFG_GLPI['language']]]) === 0) {
+                return [sprintf(__('%1$s : le modèle « %2$s » n\'a pas encore de texte. Lui ajouter une traduction, ou en choisir un autre.', 'controledepart'), $mail['nom'], Dropdown::getDropdownName('glpi_notificationtemplates', $id))];
             }
             $changes[] = $mail + ['choisi' => $id];
         }
+        $refus = __('%s : modèle pas changé. Il faut aussi le droit de modifier les notifications de GLPI.', 'controledepart');
+        if ($changes !== [] && !Notification::canUpdate()) {
+            return [sprintf($refus, $changes[0]['nom'])];
+        }
         foreach ($changes as $mail) {
-            $link  = new Notification_NotificationTemplate();
-            $input = ['notificationtemplates_id' => $mail['choisi']];
-            $mail['lien'] > 0
-                ? $link->update(['id' => $mail['lien']] + $input)
-                : $link->add(['notifications_id' => $mail['notification'], 'mode' => Notification_NotificationTemplate::MODE_MAIL] + $input);
+            $link   = new Notification_NotificationTemplate();
+            $wanted = ['notifications_id' => $mail['notification'], 'mode' => Notification_NotificationTemplate::MODE_MAIL, 'notificationtemplates_id' => $mail['choisi']];
+            $done   = match (true) {
+                // Pas de modèle, ou un modèle disparu dont il reste le lien.
+                $mail['modele'] === 0 => ($mail['lien'] === 0 || $link->delete(['id' => $mail['lien']], true)) && $link->add($wanted),
+                // Déjà relié à ce mail, à côté du modèle affiché : il reste seul.
+                countElementsInTable('glpi_notifications_notificationtemplates', $wanted) > 0 => $link->delete(['id' => $mail['lien']], true),
+                default => $link->update(['id' => $mail['lien'], 'notificationtemplates_id' => $mail['choisi']]),
+            };
+            if (!$done) {
+                return [sprintf($refus, $mail['nom'])];
+            }
         }
         return [];
     }

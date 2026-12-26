@@ -17,7 +17,7 @@ define('PLUGIN_CONTROLEDEPART_MIN_GLPI', '11.0.0');
 define('PLUGIN_CONTROLEDEPART_MAX_GLPI', '12.0.0');
 define('PLUGIN_CONTROLEDEPART_DIR', __DIR__);
 // À augmenter à chaque changement d'un fichier de public/ : sinon le navigateur garde l'ancien.
-define('PLUGIN_CONTROLEDEPART_ASSETS_REV', '2');
+define('PLUGIN_CONTROLEDEPART_ASSETS_REV', '3');
 
 /**
  * Appels des outils reliés : ni session ni cookie, chaque script vérifie lui-même sa clé de liaison. À déclarer ici :

@@ -60,6 +60,21 @@ class PluginControledepartConfig extends CommonGLPI
         return 'ti ti-truck-delivery';
     }
 
+    /** @return array<string,array{nom:string,icone:string}> rubriques des réglages, une par onglet */
+    public static function onglets(): array
+    {
+        return [
+            'niveaux'      => ['nom' => __('Niveaux', 'controledepart'), 'icone' => 'ti-adjustments'],
+            'responsables' => ['nom' => __('Responsables', 'controledepart'), 'icone' => 'ti-user-check'],
+            'listes'       => ['nom' => __('Listes', 'controledepart'), 'icone' => 'ti-list-check'],
+            'motifs'       => ['nom' => __('Motifs', 'controledepart'), 'icone' => 'ti-circle-x'],
+            'materiel'     => ['nom' => __('Matériel', 'controledepart'), 'icone' => 'ti-device-laptop'],
+            'mails'        => ['nom' => __('Mails', 'controledepart'), 'icone' => 'ti-mail'],
+            'feuille'      => ['nom' => __('Feuille', 'controledepart'), 'icone' => 'ti-printer'],
+            'liaisons'     => ['nom' => __('Liaisons', 'controledepart'), 'icone' => 'ti-plug-connected'],
+        ];
+    }
+
     /** Les réglages : l'onglet de Configuration → Générale, ou la page seule pour qui n'a pas droit à cette page. */
     public static function getConfigUrl(string $card = ''): string
     {
@@ -287,8 +302,9 @@ class PluginControledepartConfig extends CommonGLPI
     /**
      * Tous les réglages : ceux qu'un seul « Sauvegarder » enregistre, puis les listes, les motifs et les clés.
      *
-     * @param string[] $errors ce qui vient d'être refusé ; la saisie est alors reprise de la page
+     * @param string[] $errors ce qui vient d'être refusé (clé « rubrique:n » ou simple rang) ; la saisie est alors reprise de la page
      * @param string   $key    clé tout juste créée : montrée dans cette réponse et nulle part ailleurs
+     * @param string   $card   rubrique à ouvrir, ou l'une de ses cartes (« liste-3 », « cles », « correspondances »)
      */
     public static function afficher(array $errors = [], string $key = '', string $card = ''): void
     {
@@ -311,7 +327,9 @@ class PluginControledepartConfig extends CommonGLPI
                     $values[$name] = $_POST[$name];
                 }
             }
-            $values['transition_fin'] = !empty($_POST['transition_active']) ? (string) ($_POST['transition_fin'] ?? '') : $values['transition_fin'];
+            if (in_array($_POST['section'] ?? '', ['general', 'niveaux'], true)) {
+                $values['transition_fin'] = !empty($_POST['transition_active']) && is_string($_POST['transition_fin'] ?? null) ? $_POST['transition_fin'] : '';
+            }
         }
 
         // Lignes tapées dans un tableau que l'enregistrement vient de refuser, dans leur ordre à l'écran ; null sinon.
@@ -332,7 +350,7 @@ class PluginControledepartConfig extends CommonGLPI
         }
         foreach ($lines ?? [] as $line) {
             $id = (int) ($line['entities_id'] ?? -1);
-            if ($id >= 0 && empty($line['retirer']) && Session::haveAccessToEntity($id)) {
+            if ($id >= 0 && empty($line['retirer']) && (isset(self::exceptions()[$id]) || Session::haveAccessToEntity($id))) {
                 $exceptions[$id] = ['neuf' => (int) ($line['neuf'] ?? 0), 'sav' => (int) ($line['sav'] ?? 0), 'nom' => self::client($id)];
             }
         }
@@ -363,15 +381,26 @@ class PluginControledepartConfig extends CommonGLPI
 
         $mails = PluginControledepartNotificationTargetPassage::choix();
         foreach ($errors === [] ? [] : $mails as $event => $mail) {
-            $mails[$event]['modele'] = (int) ($_POST['mail_' . $event] ?? $mail['modele']);
+            $mails[$event]['modele'] = is_scalar($_POST['mail_' . $event] ?? null) ? (int) $_POST['mail_' . $event] : $mail['modele'];
         }
 
-        $page = self::webDir() . '/front/config.form.php';
-        TemplateRenderer::getInstance()->display('@controledepart/onglet_config.html.twig', [
+        // La première rubrique à corriger s'ouvre, sinon celle d'où vient l'enregistrement.
+        $tabs   = self::onglets();
+        $wrong  = array_values(array_intersect(array_keys($tabs), array_map(static fn($k): string => (string) strtok((string) $k, ':'), array_keys($errors))));
+        $active = $wrong[0] ?? match (true) {
+            str_starts_with($card, 'liste')                              => 'listes',
+            in_array($card, ['cles', 'correspondances'], true)           => 'liaisons',
+            default                                                      => isset($tabs[$card]) ? $card : 'niveaux',
+        };
+
+        TemplateRenderer::getInstance()->display('@controledepart/config_onglets.html.twig', [
             'web'             => self::webDir(),
             'rev'             => PLUGIN_CONTROLEDEPART_ASSETS_REV,
-            'page'            => $page,
-            'ouvert'          => $card !== '' ? 'cd-' . $card : '',
+            'page'            => self::webDir() . '/front/config.form.php',
+            'onglets'         => $tabs,
+            'actif'           => $active,
+            'fautes'          => $wrong,
+            'ouvert'          => $wrong[0] ?? $card,
             'erreurs'         => $errors,
             'cle'             => $key,
             'v'               => $values,
@@ -394,8 +423,9 @@ class PluginControledepartConfig extends CommonGLPI
             'evenements'      => PluginControledepartHistorique::lire(['action' => 'liaison'], 20),
             'logo'            => PluginControledepartFeuille::logo(),
             'mails'           => $mails,
-            'type_modele'     => PluginControledepartPassage::getTypeName(1),
-            'textes_mails'    => PluginControledepartMailtemplate::card(PluginControledepartNotificationTargetPassage::modeles(), $page),
+            'balises'         => PluginControledepartNotificationTargetPassage::balises(),
+            'creer_modele'    => NotificationTemplate::canCreate() ? NotificationTemplate::getFormURL() : '',
+            'modeles_livres'  => PluginControledepartMailtemplate::card(PluginControledepartNotificationTargetPassage::modeles(), 'cd_modeles'),
         ]);
     }
 
@@ -418,12 +448,19 @@ class PluginControledepartConfig extends CommonGLPI
                 if ($people !== [] && $levels === []) {
                     $people = self::saveSection('responsables', $post);
                 }
-                $errors = [...$people, ...$levels];
+                $parts = ['responsables' => $people, 'niveaux' => $levels];
                 foreach (['materiel', 'lots', 'relance', 'mails', 'feuille'] as $part) {
-                    array_push($errors, ...self::saveSection($part, $post));
+                    $parts[$part] = self::saveSection($part, $post);
+                }
+                $errors = [];
+                foreach ($parts as $part => $list) {
+                    $tab = ['lots' => 'materiel', 'relance' => 'mails'][$part] ?? $part;
+                    foreach ($list as $text) {
+                        $errors[$tab . ':' . count($errors)] = self::onglets()[$tab]['nom'] . ' : ' . $text;
+                    }
                 }
                 if ($errors !== []) {
-                    $errors[] = array_pop($errors) . ' ' . __('Le reste est enregistré.', 'controledepart');
+                    $errors[array_key_last($errors)] .= ' ' . __('Le reste est enregistré.', 'controledepart');
                 }
                 return $errors;
 
@@ -442,7 +479,7 @@ class PluginControledepartConfig extends CommonGLPI
                 }
                 $highest = max([$neuf, $sav, ...array_map('max', array_values($exceptions) ?: [[0]])]);
                 if ($highest >= 3 && PluginControledepartResponsable::liste() === []) {
-                    return [__("Le niveau 3 et le niveau 4 demandent au moins un responsable. Choisir un groupe dans « Responsables », plus bas.", 'controledepart')];
+                    return [__("Le niveau 3 et le niveau 4 demandent au moins un responsable. Choisir un groupe dans « Responsables ».", 'controledepart')];
                 }
                 $end = trim((string) ($post['transition_fin'] ?? ''));
                 if (!empty($post['transition_active'])) {
