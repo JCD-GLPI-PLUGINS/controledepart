@@ -13,7 +13,7 @@ require "$glpi/vendor/autoload.php";
 
 global $DB;
 $DB = new class extends DB {
-    public function doQuery($query)
+    public function doQuery($query): mysqli_result|true // signature de GLPI 12
     {
         return str_repeat('x', 1 << 40);
     }

@@ -26,7 +26,11 @@ $kiosque  = Liaison::creer("Kiosque $suite", 'kiosque');
 $passages = Fiche::getTable();
 
 /** @return array{0:int,1:mixed,2:array<string,string>,3:string} [code HTTP, réponse JSON, en-têtes, texte reçu] */
-$appel = static function (string $method, string $path, $body = null, ?string $key = null, array $headers = []) use ($base): array {
+$appel = static function (string $method, string $path, $body = null, ?string $key = null, array $headers = []) use ($base, $prefix, $DB): array {
+    // La limite d'appels par minute a sa propre partie : ailleurs, une machine rapide ne doit pas l'atteindre.
+    if (Essais::$partie !== 'limites') {
+        $DB->delete($prefix . 'appels', ['id' => ['>', 0]]);
+    }
     $ch   = curl_init($base . $path);
     $seen = [];
     if ($key !== null) {
@@ -1189,7 +1193,7 @@ $parties['lots2'] = static function () use ($controle, $num, $niveaux, $fiche, $
     $in = ['client.glpi_entite_id' => $client, 'commande.reference' => 'BC' . $num('K'), 'commande.quantite_prevue' => 2];
     $l  = array_map(static fn(int $i): int => $controle($num('K'), $in)['fiche_id'], [1]);
     $DB->update($prefix . 'lots', ['termine' => 1], ['id' => $fiche($l[0])['plugin_controledepart_lots_id']]);
-    Moteur::refermerLots($date(-60));
+    Moteur::refermerLots(date('Y-m-d H:i:s', time() - 60));
     Essais::egal(null, $fiche($l[0])['date_demande'], 'lot terminé, changé à l\'instant : on attend');
     Moteur::refermerLots(date('Y-m-d H:i:s', time() + 60));
     Essais::egal([true, 1], [$fiche($l[0])['date_demande'] !== null, (int) Moteur::lot((int) $fiche($l[0])['plugin_controledepart_lots_id'])['quantite']], '… refermé au nombre de PC présents : la demande part');
@@ -1288,7 +1292,7 @@ $parties['lots3'] = static function () use ($controle, $num, $niveaux, $fiche, $
     $bc = 'BC' . $num('B');
     $dossier($l[2], ['commande.reference' => $bc, 'commande.lot_termine' => true] + $in);
     Essais::egal([2, 2, 1], $compte($l[0]), 'un PC change de bon : l\'ancien lot en attend un de moins');
-    Moteur::refermerLots($date(-60));
+    Moteur::refermerLots(date('Y-m-d H:i:s', time() - 60));
     Essais::egal(null, $fiche($l[2])['date_demande'], '… le nouveau lot attend d\'abord ceux qui pourraient suivre');
     Moteur::refermerLots($tard);
     Essais::egal([1, 1, 1], $compte($l[2]), '… personne ne suit : il se referme sur lui, et la demande part');
