@@ -414,10 +414,15 @@
       if (card.dataset.cdBons !== '[]' || materials(form).length > 0) {
          refreshCard(card);
       }
+      // Session expirée : demander encore fermerait celle qui s'ouvre dans l'autre onglet. La carte attend le retour ici.
+      const back = () => { if (card.cdSession && !document.hidden) { refreshCard(card); } };
+      const events = ['focus', 'visibilitychange'];
+      events.forEach((name) => window.addEventListener(name, back));
       const clock = setInterval(() => {
          if (!document.contains(card)) {
             clearInterval(clock);
-         } else if (!document.hidden && card.offsetParent !== null && !isWorkshop(card) && !form.cdVerifie) {
+            events.forEach((name) => window.removeEventListener(name, back));
+         } else if (!card.cdSession && !document.hidden && card.offsetParent !== null && !isWorkshop(card) && !form.cdVerifie) {
             refreshCard(card);
          }
       }, EVERY);
