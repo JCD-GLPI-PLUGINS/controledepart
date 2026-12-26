@@ -16,9 +16,10 @@ commande ou un bon de livraison ouvre directement la fiche ou le lot.
 ![Une fiche à vérifier](../images/fiche.png)
 
 Regarder le PC, puis **Valider** ou **Refuser**. Un refus demande un motif ; le technicien le reçoit par mail.
+S'il n'a pas de compte GLPI relié, la page le dit : le prévenir directement.
 
 Un responsable qui a préparé le PC lui-même coche une petite liste : le PC est validé aussitôt et marqué
-**auto-validé**. **Faire vérifier par un collègue** reste possible.
+**auto-validé**. S'il y a un autre responsable, **Faire vérifier par un collègue** reste possible.
 
 ## Un lot de PC neufs
 
@@ -55,6 +56,7 @@ créée en même temps, sans réponses.
 |---|---|
 | **Annuler la validation** | Un doute après coup. Le PC est de nouveau à vérifier |
 | **Fermer sans départ** | Le PC reste sur place, est mis au rebut… |
+| **Fermer : PC remplacé** | Parti chez le constructeur, qui a rendu un autre PC. Celui-ci a sa propre fiche |
 | **Annuler le départ** | Client absent : le PC est revenu. Il reprend son état d'avant |
 | **Corriger le client**, **le numéro** | Une erreur de saisie. Changer le numéro demande un nouveau contrôle. Sur la page d'un lot, **Corriger le client** vaut pour tous ses PC |
 

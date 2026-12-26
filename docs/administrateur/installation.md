@@ -29,9 +29,11 @@ nav_order: 1
 
 Les réglages, les listes, les modèles de mails modifiés et les fiches sont gardés.
 
+**RP mis à jour en même temps ?** GLPI désactive alors **RP Auto**, s'il est installé : l'activer de nouveau.
+
 ## Revenir en arrière
 
 Remettre le dossier et la base sauvegardés. Pour arrêter le contrôle sans rien perdre : **désactiver** le plugin, ou
-revenir au niveau 1.
+revenir au niveau 1. Les choix, du plus simple au plus fort : [Mise en service](mise-en-service.md#revenir-en-arrière).
 
 **Désinstaller** efface les fiches, l'historique et les réglages. À ne faire que pour s'en séparer.

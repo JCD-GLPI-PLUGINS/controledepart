@@ -27,10 +27,12 @@ RP et Gestion se relient tout seuls dès que leur version est assez récente : *
 | Rapport d'intervention signé, bon signé, tablette | Averti et compté | Refusé tant que le PC n'est pas validé |
 | Demande de signature à distance | Avertie et comptée | Refusée. Plusieurs bons : ceux qui sont prêts partent |
 | « Signé = Oui » depuis la liste des bons | Averti et compté | Ce bon reste non signé, les autres passent |
-| Signature hors ligne reçue plus tard, transporteur, bon ajouté déjà signé | Noté, alerte | Noté, alerte. **Jamais refusé** |
+| Signature hors ligne reçue plus tard, transporteur | Compté, sans mail | Noté, les responsables sont prévenus. **Jamais refusé** |
+| Bon ajouté déjà signé | Rien | Noté, les responsables sont prévenus. **Jamais refusé** |
 | Rapport d'atelier, prise en charge, hotline, rapport sans signature | Rien | Rien |
 
-Quand RP est actif, **Il part en livraison** attend que tous les PC du ticket soient validés pour créer la tâche.
+Quand RP est actif, **Il part en livraison** crée la tâche de livraison. Au niveau 4, elle attend que tous les PC du ticket soient
+validés. Au niveau 3, elle se crée tout de suite.
 
 ## Relier Socle
 

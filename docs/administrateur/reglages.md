@@ -1,7 +1,7 @@
 ---
 title: Réglages
 parent: Guide administrateur
-nav_order: 3
+nav_order: 4
 ---
 
 # Réglages
@@ -17,10 +17,10 @@ nav_order: 3
 - **Baisser** un niveau libère tout de suite les PC en attente. Le **monter** ne concerne que les nouveaux PC.
 
 **Commencer au niveau 3** : tout fonctionne, rien n'est bloqué. Le suivi compte les PC qui « auraient été bloqués ». Quand ce
-nombre est bas et que les PC préparés avant sont partis, passer au niveau 4.
+nombre est bas et que les PC préparés avant sont partis, passer au niveau 4. Voir [Mise en service](mise-en-service.md).
 
-**Période de transition** : avertir au lieu de bloquer pour les codes inconnus, jusqu'à une date. Des PC jamais contrôlés
-peuvent partir pendant ce temps.
+**Période de transition** : avertir au lieu de bloquer un PC jamais contrôlé, jusqu'à une date : code inconnu au poste de scan, ou
+ticket d'atelier sans aucun contrôle. Un PC qui a une fiche suit son niveau.
 
 ## Responsables
 

@@ -37,7 +37,7 @@ Puis :
 | **Demander la validation** | Les responsables sont prévenus |
 | **Enregistrer et passer au PC suivant** | Même client, même commande : il ne reste qu'à scanner le PC suivant |
 
-Un point en **défaut** ? Le PC reste **En préparation**. Le corriger, puis **Refaire le contrôle** depuis sa fiche.
+Un point en **défaut** ? Le contrôle est gardé, mais aucune demande ne part. Corriger, puis **Refaire le contrôle** depuis la fiche.
 
 ## Dans le rapport d'atelier
 
@@ -45,12 +45,17 @@ Avec le plugin RP, pas besoin d'ouvrir ce plugin pour un SAV : la même liste s'
 PC de la partie **Matériel**. **Génération du PDF** enregistre le contrôle et prévient les responsables. Le PDF imprime le
 résultat.
 
+- **PC sans numéro lisible** : aller d'abord dans l'onglet **Contrôle départ** du ticket, **Nouveau contrôle**, et cocher **PC sans
+  numéro**. Le numéro donné revient ensuite dans le rapport.
+- **Numéro corrigé** sur la fiche ou dans le rapport : l'autre suit.
+
 La fenêtre du rapport d'intervention montre aussi la liste d'un PC pas encore contrôlé, avec **Demander la validation**.
 
 ## Les autres sorties
 
 - **Rendu en l'état** (devis refusé, non réparable) : liste courte, validée comme les autres.
-- **Envoi chez le constructeur** : pas de liste ni de validation. **Enregistrer** note l'envoi sur la fiche.
+- **Envoi chez le constructeur** : pas de liste ni de validation. **Enregistrer** note l'envoi sur la fiche. Au retour, **Refaire le
+  contrôle** : le PC ne se rend pas au client avant.
 
 ## Le PC est refusé
 
@@ -62,5 +67,7 @@ Dans un lot de PC neufs, un seul PC refusé fait recontrôler **tout le lot**. D
 
 Un PC du ticket n'est pas encore validé : le message donne le lien vers sa fiche. Si le ticket ne concerne aucun PC,
 l'onglet **Contrôle départ** propose **Aucun matériel concerné**. La réponse peut s'annuler.
+
+Le ticket le dit en haut de la solution, avant d'écrire. Un texte refusé n'est pas perdu : il revient à l'ouverture suivante.
 
 Deux tickets **fusionnés** : les PC passent sur le ticket gardé.

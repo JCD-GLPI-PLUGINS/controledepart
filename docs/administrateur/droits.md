@@ -1,7 +1,7 @@
 ---
 title: Droits
 parent: Guide administrateur
-nav_order: 2
+nav_order: 3
 ---
 
 # Droits
@@ -29,4 +29,5 @@ Chacun ne voit que les PC des entités auxquelles son compte a accès.
 |---|---|---|
 | Technicien | Lecture, Saisir | |
 | Responsable | Lecture, Saisir, Corriger | Lecture |
-| Accueil | Lecture | |
+| Accueil qui remet des PC | Lecture, Saisir | |
+| Accueil qui consulte seulement | Lecture | |

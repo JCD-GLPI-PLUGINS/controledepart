@@ -19,11 +19,14 @@ permalink: /administrateur/
 | 6. Vérifier que les mails partent | Configuration → Notifications |
 | 7. Passer au **niveau 4** quand les PC déjà préparés sont partis | Configuration du plugin → Niveaux |
 
+Le détail, avec le retour en arrière : [Mise en service](mise-en-service.md).
+
 Tant qu'aucun responsable n'est choisi, les niveaux 3 et 4 ne sont pas proposés : personne ne pourrait valider.
 
 ## Les pages
 
 - [Installation et mise à jour](installation.md)
+- [Mise en service](mise-en-service.md)
 - [Droits](droits.md)
 - [Réglages](reglages.md)
 - [Liaisons](liaisons.md)

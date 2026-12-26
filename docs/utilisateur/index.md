@@ -7,6 +7,8 @@ permalink: /utilisateur/
 
 # Guide utilisateur
 
+Pressé ? Commencer par [En 5 minutes](en-5-minutes.md).
+
 ## Où se trouve le plugin
 
 | Où | Pour quoi faire |
@@ -35,7 +37,7 @@ permalink: /utilisateur/
 | **Refusé** | À corriger, puis à recontrôler. Le motif est sur la fiche |
 | **Départ forcé** | Un responsable l'a laissé partir sans validation, avec un motif |
 | **Parti** | Le PC est sorti |
-| **Fermé sans départ** | Le PC ne partira pas (installé sur place, mis au rebut…) |
+| **Fermé** | Le PC ne partira pas (installé sur place, mis au rebut…), ou le constructeur l'a remplacé |
 
-Les pages : [Contrôler un PC](technicien.md), [Vérifier et valider](responsable.md), [Le départ](depart.md),
+Les pages : [En 5 minutes](en-5-minutes.md), [Contrôler un PC](technicien.md), [Vérifier et valider](responsable.md), [Le départ](depart.md),
 [Questions fréquentes](questions.md).

@@ -22,7 +22,7 @@ nav_order: 6
 | La signature reste fermée après la validation | Attendre 10 secondes, ou recharger. Un autre PC du même envoi attend peut-être : la carte le nomme |
 | « Contrôle départ est occupé » | Un autre enregistrement dure trop longtemps. Le départ est repris par la tâche automatique `relance`. Fréquent : regarder si elle tourne en mode CLI |
 | Un bon est « non vérifiable » | Aucun numéro de série lisible dans son PDF (image, polices spéciales), ou PDF pas encore sur le serveur. Il ne bloque pas pour cette raison |
-| La tâche de livraison ne se crée pas | Un PC du ticket n'est pas validé. Elle se crée à la dernière validation |
+| La tâche de livraison ne se crée pas | Au niveau 4, un PC du ticket n'est pas validé : elle se crée à la dernière validation. Un PC noté chez le constructeur attend un nouveau contrôle, à tous les niveaux |
 | « Client à compléter » | L'outil relié a envoyé un client inconnu de GLPI : un responsable le choisit, par **Compléter le client** sur la page du lot, ou **Corriger le client ou le modèle** sur la fiche |
 | Un PC attend, mais aucun responsable n'a reçu de demande | Son lot n'est pas complet, ou son bon de commande est arrivé sans quantité : sur la page du lot, **Lot terminé** ou **Vérifier les PC déjà prêts** |
 
@@ -51,5 +51,5 @@ L'outil garde ses envois et réessaie : rien n'est perdu. **Réglages → Liaiso
 | Elle a signé hors ligne, et l'envoi se fait plus tard | La signature est **toujours acceptée**. Le départ est noté **non contrôlé** et les responsables sont prévenus |
 | Elle rouvre, déplace ou fusionne un ticket | Le ticket s'enregistre. Ses PC sont mis à jour quelques minutes plus tard, par la tâche automatique |
 
-Pour travailler en attendant : désactiver le plugin, ou passer les niveaux à 3. Le détail de la panne est dans
-`files/_log/php-errors.log`.
+Pour travailler en attendant : **désactiver le plugin**. Changer le niveau ne suffit pas quand il est en panne. Le détail de la panne
+est dans `files/_log/php-errors.log`.

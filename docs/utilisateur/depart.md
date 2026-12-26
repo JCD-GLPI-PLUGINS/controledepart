@@ -18,9 +18,11 @@ d'intervention ou le bon de livraison.
 
 - PC pas encore validé : la signature est fermée, et la fenêtre dit pourquoi. Elle s'ouvre toute seule dès la validation, sans
   perdre la saisie.
-- Rapport et bon ensemble : un seul contrôle, avant d'enregistrer l'un ou l'autre.
-- Signature déjà donnée hors ligne, ou départ par transporteur : **toujours accepté**. Le départ est noté « non contrôlé » et les
-  responsables sont prévenus.
+- Rapport et bon ensemble : un seul contrôle, avant d'enregistrer l'un ou l'autre. Décocher un bon laisse son PC sur place : les
+  autres se signent.
+- PC revenu du constructeur : refaire le contrôle avant de le rendre.
+- Signature déjà donnée hors ligne, ou départ par transporteur : **toujours accepté**. Au niveau 4, le départ d'un PC pas validé est
+  noté « non contrôlé » et les responsables sont prévenus.
 
 Ne font **pas** partir le PC : le rapport d'atelier, la fiche de prise en charge, le rapport hotline, un rapport sans signature du
 client.
@@ -36,8 +38,8 @@ transporteur. La fiche est alors terminée.
 ensuite le numéro du bon ouvre directement le PC ou le lot.
 
 Avec Gestion, le bon se rattache tout seul quand le numéro de série du PC est écrit dessus. Un numéro de série **différent** entre
-le bon et la fiche arrête le départ : vérifier l'étiquette, puis corriger, ou demander un départ forcé. Un bon sans numéro lisible
-est « non vérifiable » et n'arrête rien.
+le bon et la fiche arrête le départ : vérifier l'étiquette, puis corriger. Le bon est juste malgré tout ? Un responsable choisit
+**Forcer** sur la fiche. Un bon sans numéro lisible est « non vérifiable » et n'arrête rien.
 
 ## La feuille « Bon à partir »
 

@@ -15,6 +15,7 @@ une courte liste de points. Un responsable regarde, puis valide ou refuse. Sans 
 
 | Rôle | Page | Contenu |
 |---|---|---|
+| **Tout le monde** | [En 5 minutes](utilisateur/en-5-minutes.md) | L'essentiel, sur une page |
 | **Technicien** | [Contrôler un PC](utilisateur/technicien.md) | Scanner, cocher, demander la validation |
 | **Responsable** | [Vérifier et valider](utilisateur/responsable.md) | Valider, refuser, lots, départ forcé |
 | **Accueil, livraison** | [Le départ](utilisateur/depart.md) | Savoir si un PC peut partir, enregistrer son départ |
