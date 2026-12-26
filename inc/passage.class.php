@@ -362,7 +362,8 @@ class PluginControledepartPassage extends CommonDBTM implements DefaultSearchReq
             $own(17, 'nb_refus', __('Nombre de refus', 'controledepart'), 'number'),
             $own(18, 'refus_motif', __('Motif du refus', 'controledepart'), 'string'),
             ['id' => 29, 'table' => $pre . 'reponses', 'field' => 'libelle', 'name' => __('Défaut relevé', 'controledepart'), 'datatype' => 'string', 'forcegroupby' => true,
-             'massiveaction' => false, 'joinparams' => [
+             // Les réponses n'ont pas de classe à elles : GLPI 12 s'arrête s'il ne sait pas laquelle prendre.
+             'itemtype' => self::class, 'massiveaction' => false, 'joinparams' => [
                  'jointype'   => 'child',
                  'linkfield'  => 'controles_id',
                  'condition'  => ['NEWTABLE.reponse' => 'defaut'],
