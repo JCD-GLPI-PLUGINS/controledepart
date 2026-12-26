@@ -78,7 +78,10 @@
             <div class="card mb-3">
                {{ _self.titre('ti-user-check', __('Responsables', 'controledepart')) }}
                <div class="card-body">
-                  <div class="row">{{ fields.dropdownField('Group', 'groupes', v.groupes, __('Groupes', 'controledepart'), {'multiple': true, 'entity': -1, 'helper': __('Leurs membres actifs peuvent valider, refuser et forcer un départ.', 'controledepart')}) }}</div>
+                  <div class="row">
+                     {{ fields.dropdownField('Group', 'groupes', v.groupes, __('Groupes', 'controledepart'), {'multiple': true, 'entity': -1, 'helper': __('Leurs membres actifs peuvent valider, refuser et forcer un départ.', 'controledepart')}) }}
+                     {{ fields.dropdownField('User', 'utilisateurs', v.utilisateurs, __('Utilisateurs', 'controledepart'), {'multiple': true, 'entity': -1, 'right': 'all', 'helper': __('Même droit, sans passer par un groupe.', 'controledepart')}) }}
+                  </div>
                   <p class="mb-0"><strong>{{ __('Responsables aujourd\'hui :', 'controledepart') }}</strong> {{ responsables is empty ? __('aucun', 'controledepart') : responsables|join(', ') }}</p>
                </div>
                <div class="card-header border-top"><h3 class="card-title">{{ __('Remplaçants', 'controledepart') }}{{ cd.bulle(__('Même droit qu\'un responsable, jusqu\'à la date de fin incluse.', 'controledepart')) }}</h3></div>
@@ -109,11 +112,19 @@
                </div></div>
             </div>
 
-            <div class="card mb-3">
-               {{ _self.titre('ti-tool', __('Tickets d\'atelier (facultatif)', 'controledepart'), __('Sert à reconnaître un SAV avant même son rapport d\'atelier. Un ticket d\'atelier sans PC contrôlé demande de faire le contrôle, ou de répondre « Aucun matériel concerné ». Vide : seuls les PC déjà contrôlés comptent.', 'controledepart')) }}
+            {% if rp %}<div class="card mb-3">
+               {{ _self.titre('ti-file-check', __('Rapports contrôlés', 'controledepart'), __('Les bons de livraison restent contrôlés dans tous les cas. Sans la case « Rapport d\'intervention », un PC pas validé peut partir avec ce rapport : son départ est noté. Au niveau 4, les responsables sont prévenus.', 'controledepart')) }}
                <div class="card-body"><div class="row">
-                  {{ fields.dropdownField('Group', 'tickets_groupes', v.tickets_groupes, __('Groupes du ticket', 'controledepart'), {'multiple': true, 'entity': -1}) }}
-                  {{ fields.dropdownField('ITILCategory', 'tickets_categories', v.tickets_categories, __('Catégories du ticket', 'controledepart'), {'multiple': true, 'entity': -1}) }}
+                  {{ fields.checkboxField('rapport_atelier', v.rapport_atelier, __('Rapport d\'atelier', 'controledepart'), {'helper': __('La liste à remplir, et la signature qui suit : « Le client repart avec ».', 'controledepart')}) }}
+                  {{ fields.checkboxField('rapport_intervention', v.rapport_intervention, __('Rapport d\'intervention', 'controledepart'), {'helper': __('Tous ceux signés par un client, même faits par la hotline. Le « Rapport d\'intervention hotline » n\'est jamais contrôlé.', 'controledepart')}) }}
+               </div></div>
+            </div>{% endif %}
+
+            <div class="card mb-3">
+               {{ _self.titre('ti-tool', __('Tickets d\'atelier (facultatif)', 'controledepart'), __('Sert à reconnaître un SAV avant même son rapport d\'atelier. Un ticket d\'atelier sans PC contrôlé demande de faire le contrôle, ou de répondre « Aucun matériel concerné ». Les autres tickets n\'ont l\'onglet « Contrôle départ » que si un PC y est suivi, ou si cette réponse y a été donnée. Vide : seuls les PC déjà contrôlés comptent.', 'controledepart')) }}
+               <div class="card-body"><div class="row">
+                  {{ fields.dropdownField('Group', 'tickets_groupes', v.tickets_groupes, __('Groupes attribués au ticket', 'controledepart'), {'multiple': true, 'entity': -1}) }}
+                  {{ fields.dropdownField('ITILCategory', 'tickets_categories', v.tickets_categories, __('Ou catégories du ticket', 'controledepart'), {'multiple': true, 'entity': -1}) }}
                </div></div>
             </div>
 

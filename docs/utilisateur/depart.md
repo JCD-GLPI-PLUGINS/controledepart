@@ -16,6 +16,8 @@ pourquoi.
 Avec RP ou Gestion, il n'y a rien de plus à faire : le départ s'enregistre **tout seul** quand le client signe le rapport
 d'intervention ou le bon de livraison.
 
+- Rapport d'intervention sans carte **Contrôle départ** : aucun PC à contrôler sur ce ticket, ou l'administrateur ne fait pas
+  contrôler ce rapport. Un bon signé avec lui reste contrôlé.
 - PC pas encore validé : la signature est fermée, et la fenêtre dit pourquoi. Elle s'ouvre toute seule dès la validation, sans
   perdre la saisie.
 - Rapport et bon ensemble : un seul contrôle, avant d'enregistrer l'un ou l'autre. Décocher un bon laisse son PC sur place : les

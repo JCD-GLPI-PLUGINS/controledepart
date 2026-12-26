@@ -73,7 +73,7 @@ class PluginControledepartSuivi extends CommonGLPI
             [__('Refusés au moins une fois', 'controledepart'), 'ti-circle-x', ['nb_refus' => ['>', 0]], $boss ? [$flag(17, '>0', 'contains')] : null, ''],
             [__('Auto-validés', 'controledepart'), 'ti-user-check', ['auto_valide' => 1], [$flag(21, 1)], __('Validés par le responsable qui les a préparés.', 'controledepart')],
             [__('Départs forcés', 'controledepart'), 'ti-alert-triangle', ['est_force' => 1], [$flag(22, 1)], ''],
-            [__('Auraient été bloqués', 'controledepart'), 'ti-lock-question', ['aurait_bloque' => 1], [$flag(23, 1)], __('Partis ou résolus sans validation au niveau 3. Au niveau 4, ils auraient été arrêtés.', 'controledepart'), true],
+            [__('Auraient été bloqués', 'controledepart'), 'ti-lock-question', ['aurait_bloque' => 1], [$flag(23, 1)], __('Partis ou résolus sans validation au niveau 3. Au niveau 4, ils auraient été arrêtés, sauf avec un rapport d\'intervention non contrôlé.', 'controledepart'), true],
             [__('Départs non contrôlés', 'controledepart'), 'ti-alert-octagon', ['depart_non_controle' => 1], [$flag(24, 1)], __('Partis sans validation au niveau 4 : signature hors ligne, colis déjà remis…', 'controledepart'), true],
         ] as $card) {
             [$name, $icon, $criteria, $search, $help] = $card;

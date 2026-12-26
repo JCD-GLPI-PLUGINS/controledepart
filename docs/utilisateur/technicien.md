@@ -46,10 +46,14 @@ PC de la partie **Matériel**. **Génération du PDF** enregistre le contrôle e
 résultat.
 
 - **PC sans numéro lisible** : aller d'abord dans l'onglet **Contrôle départ** du ticket, **Nouveau contrôle**, et cocher **PC sans
-  numéro**. Le numéro donné revient ensuite dans le rapport.
+  numéro**. Le numéro donné revient ensuite dans le rapport. Pas d'onglet sur ce ticket ? Passer par **Gestion → Contrôle départ →
+  Nouveau contrôle**.
 - **Numéro corrigé** sur la fiche ou dans le rapport : l'autre suit.
 
 La fenêtre du rapport d'intervention montre aussi la liste d'un PC pas encore contrôlé, avec **Demander la validation**.
+
+L'administrateur choisit les rapports contrôlés : la carte peut donc manquer dans l'un des deux. Pas de liste dans le rapport
+d'atelier ? Faire un **Nouveau contrôle**.
 
 ## Les autres sorties
 

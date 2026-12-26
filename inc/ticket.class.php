@@ -52,14 +52,34 @@ class PluginControledepartTicket extends CommonGLPI
         return $ticket;
     }
 
-    /** Ticket d'atelier : un de ses groupes ou sa catégorie est dans les réglages. Vide par défaut : aucun. */
+    /** Tickets d'atelier choisis dans les réglages ? Vide par défaut. */
+    private static function atelierChoisi(): bool
+    {
+        return PluginControledepartConfig::getList('tickets_groupes') !== [] || PluginControledepartConfig::getList('tickets_categories') !== [];
+    }
+
+    /**
+     * L'onglet a-t-il sa place sur ce ticket ? Oui dès qu'un PC y est suivi, ou que « Aucun matériel concerné » y a été répondu : la
+     * réponse s'annule là. Sinon, quand les tickets d'atelier sont choisis dans les réglages, sur eux seulement : un ticket de
+     * hotline n'a rien à contrôler.
+     */
+    public static function aOnglet(int $tickets_id): bool
+    {
+        return !self::atelierChoisi() || self::estAtelier($tickets_id) || self::sansMateriel($tickets_id)
+            || countElementsInTable(PluginControledepartPassage::getTable(), ['tickets_id' => $tickets_id]) > 0;
+    }
+
+    /**
+     * Ticket d'atelier : un des groupes à qui il est attribué, ou sa catégorie, est dans les réglages. Vide par défaut : aucun. Un
+     * groupe demandeur ou observateur ne compte pas.
+     */
     public static function estAtelier(int $tickets_id): bool
     {
         global $DB;
 
         $groups     = PluginControledepartConfig::getList('tickets_groupes');
         $categories = PluginControledepartConfig::getList('tickets_categories');
-        if ($groups !== [] && countElementsInTable('glpi_groups_tickets', ['tickets_id' => $tickets_id, 'groups_id' => $groups]) > 0) {
+        if ($groups !== [] && countElementsInTable('glpi_groups_tickets', ['tickets_id' => $tickets_id, 'groups_id' => $groups, 'type' => CommonITILActor::ASSIGN]) > 0) {
             return true;
         }
         if ($categories !== []) {
@@ -85,7 +105,7 @@ class PluginControledepartTicket extends CommonGLPI
     {
         global $DB;
 
-        if ($code === '' || (PluginControledepartConfig::getList('tickets_groupes') === [] && PluginControledepartConfig::getList('tickets_categories') === [])) {
+        if ($code === '' || !self::atelierChoisi()) {
             return null;
         }
         $ids = Plugin::isPluginActive('rp') && is_callable(['PluginRpMateriel', 'ticketsDuNumero']) ? PluginRpMateriel::ticketsDuNumero($code) : [];
@@ -499,14 +519,14 @@ class PluginControledepartTicket extends CommonGLPI
 
     // ---- Onglet --------------------------------------------------------------------------------------------------
 
-    /** Au niveau 1, sans fiche, l'onglet n'existe pas. */
+    /** Sans fiche, l'onglet n'existe ni au niveau 1, ni hors des tickets d'atelier quand ils sont choisis. */
     public function getTabNameForItem(CommonGLPI $item, $withtemplate = 0)
     {
         if (!$item instanceof Ticket || $item->isNewItem() || $withtemplate || !PluginControledepartPassage::canView()) {
             return '';
         }
         $count = countElementsInTable(PluginControledepartPassage::getTable(), ['tickets_id' => $item->getID()]);
-        if ($count === 0 && PluginControledepartConfig::niveau('sav', (int) $item->fields['entities_id']) < 2) {
+        if ($count === 0 && (PluginControledepartConfig::niveau('sav', (int) $item->fields['entities_id']) < 2 || !self::aOnglet($item->getID()))) {
             return '';
         }
         return self::createTabEntry(self::getTypeName(), $_SESSION['glpishow_count_on_tabs'] ? $count : 0, null, PluginControledepartConfig::getIcon());

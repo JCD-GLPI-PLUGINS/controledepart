@@ -18,6 +18,11 @@ if (!defined('GLPI_ROOT')) {
  * 'atelier' => true dit que le PC est à l'atelier (« Le client repart avec ») : il lui faut une fiche.
  * 'rapport' => false dit que les bons sont signés seuls. Un PC du ticket, pas validé, ne les arrête alors pas s'il est sur
  * un autre bon : l'un des 'bons', ou l'un des 'autres' (même forme, ou une fonction qui les donne).
+ *
+ * Réglage « Rapports contrôlés » : quand le rapport d'intervention n'a pas à attendre, peutPartir() et avantSignature() ne
+ * regardent que les bons signés avec lui. Le départ, lui, s'enregistre toujours. Cela dépend du compte connecté : une demande
+ * de signature, lue plus tard par la tablette ou par le client, garde donc compteAtelier() et le redonne avec
+ * 'par_atelier' => true ou false.
  */
 class PluginControledepartPasserelle
 {
@@ -35,6 +40,12 @@ class PluginControledepartPasserelle
         return PluginControledepartConfig::niveau($origine, $entities_id);
     }
 
+    /** Le compte connecté est-il de l'atelier ? À garder, côté serveur, avec une demande de signature. */
+    public static function compteAtelier(): bool
+    {
+        return PluginControledepartConfig::compteAtelier();
+    }
+
     // ---- « Ce PC peut-il partir ? » --------------------------------------------------------------------------------
 
     /**
@@ -46,7 +57,7 @@ class PluginControledepartPasserelle
      */
     public static function peutPartir(array $sujet): array
     {
-        return self::conclure(self::examiner($sujet));
+        return self::conclure(self::examiner(self::aControler($sujet)));
     }
 
     /**
@@ -59,7 +70,7 @@ class PluginControledepartPasserelle
     public static function avantSignature(array $sujet, string $detail = ''): array
     {
         return self::aLHeure(static function () use ($sujet, $detail): array {
-            $seen    = self::examiner($sujet);
+            $seen    = self::examiner(self::aControler($sujet));
             $free    = self::garderComparaisons($seen);
             $result  = self::conclure($seen);
             $stopped = $result['autorise'] ? [] : self::decisions($seen, 'bloquants');
@@ -180,7 +191,8 @@ class PluginControledepartPasserelle
      *
      * @return array mêmes clés que peutPartir(), et `a_faire` : un contrôle reste à faire ou à refaire ; `actifs` et
      *               `partis` : nombre de PC encore là, et partis ; `constructeur` : il ne reste que des PC envoyés chez le
-     *               constructeur, rien à livrer au client
+     *               constructeur, rien à livrer au client ; `rapports` : ce que la personne connectée fait contrôler, « atelier »
+     *               et « intervention » (son propre bouton). `autorise` parle du PC, quel que soit ce réglage
      */
     public static function etat(int $tickets_id): array
     {
@@ -197,6 +209,7 @@ class PluginControledepartPasserelle
             'actifs'       => count(array_intersect($status, PluginControledepartPassage::ACTIFS)),
             'partis'       => count(array_keys($status, 'parti', true)),
             'constructeur' => $seen['constructeur'] !== [],
+            'rapports'     => ['atelier' => PluginControledepartConfig::rapportAtelier(), 'intervention' => PluginControledepartConfig::rapportIntervention()],
         ];
     }
 
@@ -240,6 +253,9 @@ class PluginControledepartPasserelle
      */
     public static function enregistrerDepuisRapport(int $tickets_id, array $materiels, array $reponses): void
     {
+        if (!PluginControledepartConfig::rapportAtelier() && empty($reponses['cd_pc'])) {
+            return;
+        }
         self::aLHeure(static fn() => PluginControledepartCarte::enregistrer($tickets_id, $materiels, $reponses, true));
     }
 
@@ -250,10 +266,20 @@ class PluginControledepartPasserelle
      */
     public static function pourRapport(int $tickets_id): array
     {
-        return PluginControledepartCarte::pourRapport($tickets_id);
+        return PluginControledepartConfig::rapportAtelier() ? PluginControledepartCarte::pourRapport($tickets_id) : [];
     }
 
     // ---- Lecture d'un sujet ------------------------------------------------------------------------------------------
+
+    /** Sujet réduit à ce que « Rapports contrôlés » demande de vérifier : tout, les bons seuls, ou rien. */
+    private static function aControler(array $sujet): array
+    {
+        $asked = isset($sujet['par_atelier']) ? (bool) $sujet['par_atelier'] : null;
+        if (($sujet['rapport'] ?? true) === false || PluginControledepartConfig::rapportIntervention(!empty($sujet['atelier']), $asked)) {
+            return $sujet;
+        }
+        return ($sujet['bons'] ?? []) === [] ? [] : ['rapport' => false] + $sujet;
+    }
 
     /** RP et Gestion changent l'heure de PHP pour leurs PDF : les dates du plugin restent à celle de GLPI. */
     private static function aLHeure(callable $action)
@@ -548,7 +574,9 @@ class PluginControledepartPasserelle
             $level = PluginControledepartTicket::reponseAttendue($tickets_id, null, $seen['atelier']);
             // Ticket déjà résolu : il l'a été sans ce contrôle, il ne se réclame plus.
             if ($level > $found[0] && PluginControledepartTicket::estOuvert($tickets_id)) {
-                $found = [$level, __('Aucun PC contrôlé pour ce ticket d\'atelier. Faire le contrôle, ou choisir « Aucun matériel concerné » dans l\'onglet « Contrôle départ » du ticket.', 'controledepart'), $tickets_id];
+                $found = [$level, PluginControledepartTicket::aOnglet($tickets_id)
+                    ? __('Aucun PC contrôlé pour ce ticket d\'atelier. Faire le contrôle, ou choisir « Aucun matériel concerné » dans l\'onglet « Contrôle départ » du ticket.', 'controledepart')
+                    : __('Aucun PC contrôlé pour ce ticket d\'atelier. Faire le contrôle, ou choisir « Aucun matériel concerné ».', 'controledepart'), $tickets_id];
             }
         }
         return $found;

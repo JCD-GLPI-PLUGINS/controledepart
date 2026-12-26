@@ -32,7 +32,7 @@ php .github/ci/test_moteur.php /chemin/vers/glpi lots sav   # deux parties
 | `codes` | Nettoyage, faux numéros, recherche exacte, codes ambigus, numéros internes, code-barres |
 | `niveaux` | Les quatre niveaux, les exceptions héritées, un niveau monté ou baissé en cours de route |
 | `sav` | Fiche de SAV, contrôle de Socle ajouté, PC neuf devenu SAV |
-| `responsable` | Qui peut valider, auto-validation, remplaçants, deux validations à la suite |
+| `responsable` | Qui peut valider, groupes et utilisateurs, auto-validation, remplaçants, deux validations à la suite |
 | `lots` | Tirage, complément, quantité, fermeture, refus du lot entier, PC sorti du lot |
 | `dossier` | Client, bon de commande et numéro corrigés |
 | `depart` | Départ, départ annulé, départ non contrôlé, départ forcé, nouveau passage |
@@ -51,6 +51,7 @@ php .github/ci/test_moteur.php /chemin/vers/glpi lots sav   # deux parties
 | `gestion` | Bon écrit pour un autre PC : arrêté, montré sur la fiche, puis départ forcé. Passée si Gestion n'est pas installé |
 | `phrases` | Ce que disent les écrans : défaut, demande pas partie, PC dont le bon n'est pas signé |
 | `relecture` | PC remplacé par le constructeur, bon sans PC, plusieurs PC dans une fenêtre, marque vidée, lot refusé en entier |
+| `rapports` | Réglage « Rapports contrôlés » : ce qui attend, ce qui reste libre, les bons, le départ noté ; onglet du ticket et groupe attribué |
 | `occupe` | Verrou pris par un autre : le départ est noté, puis repris une seule fois |
 
 ## Le contrat d'échange

@@ -19,7 +19,7 @@ nav_order: 3
 | Configuration | Mettre à jour | Régler le plugin |
 
 **Valider, refuser et forcer ne sont pas des droits de profil.** Ils viennent des **responsables**, choisis dans les
-réglages : un ou plusieurs groupes, et des remplaçants jusqu'à une date. Le droit est vérifié à chaque clic, sur le serveur.
+réglages : des groupes, des utilisateurs, et des remplaçants jusqu'à une date. Le droit est vérifié à chaque clic, sur le serveur.
 
 Chacun ne voit que les PC des entités auxquelles son compte a accès.
 

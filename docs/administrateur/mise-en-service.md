@@ -42,10 +42,11 @@ Les niveaux sont à 1 : rien n'a changé pour les techniciens, et le menu **Cont
 
 | Réglage | Conseil |
 |---|---|
-| **Responsables** | Au moins deux personnes, pour les absences |
+| **Responsables** | Groupes ou utilisateurs : au moins deux personnes, pour les absences |
 | [Droits](droits.md) | Techniciens : Lecture, Saisir. Responsables : Lecture, Saisir, Corriger, Suivi |
 | **Listes** | 7 points au plus. Relire avec un technicien |
-| **Tickets d'atelier** | Le groupe ou les catégories de l'atelier, pour reconnaître un SAV avant son rapport |
+| **Rapports contrôlés** | La hotline fait aussi des rapports d'intervention : décocher **Rapport d'intervention**. Dans RP, ne pas donner **Rapport d'intervention → Créer** aux comptes de l'atelier : ils ne seraient plus arrêtés |
+| **Tickets d'atelier** | Le groupe attribué ou les catégories de l'atelier, pour reconnaître un SAV avant son rapport |
 | [Liaisons](liaisons.md) | Socle et le poste de scan peuvent se relier plus tard |
 
 ## 3. Deux semaines au niveau 3
@@ -63,7 +64,7 @@ Chaque semaine, regarder **Suivi** (en haut des pages de Contrôle départ), sur
 
 | Chiffre | Ce qu'il dit |
 |---|---|
-| **Auraient été bloqués** | Des PC partent sans validation. Ouvrir la liste pour voir lesquels et pourquoi |
+| **Auraient été bloqués** | Des PC partent sans validation. Ouvrir la liste pour voir lesquels et pourquoi. Ceux partis avec un rapport d'intervention non contrôlé y sont, mais le niveau 4 ne les arrêtera pas |
 | **Délai moyen de validation** | Trop long : ajouter un responsable ou un remplaçant |
 | **Défauts fréquents** | Un point toujours en défaut : corriger la préparation, ou reformuler le point |
 

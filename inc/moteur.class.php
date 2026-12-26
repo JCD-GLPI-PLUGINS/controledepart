@@ -405,7 +405,7 @@ class PluginControledepartMoteur
             $f = null;
         } else {
             if (PluginControledepartCode::estBidon($code)) {
-                throw new PluginControledepartRefus(($c['source'] ?? '') === 'rapport' && $code !== '' ? PluginControledepartCarte::fauxNumero($raw) : ($code === ''
+                throw new PluginControledepartRefus(($c['source'] ?? '') === 'rapport' && $code !== '' ? PluginControledepartCarte::fauxNumero($raw, (int) ($c['tickets_id'] ?? 0)) : ($code === ''
                     ? __('Scanner ou taper le numéro de série. Si le PC n\'en a pas, choisir « PC sans numéro ».', 'controledepart')
                     : sprintf(__('« %s » n\'est pas un vrai numéro de série. Relire l\'étiquette, ou choisir « PC sans numéro ».', 'controledepart'), $raw)));
             }

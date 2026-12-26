@@ -49,10 +49,26 @@ class PluginControledepartCarte
                 'rapport' => $contexte !== 'bon', 'atelier' => $contexte === 'atelier' || !empty($options['atelier'])];
     }
 
+    /**
+     * Ce que la carte montre, d'après « Rapports contrôlés » : elle-même, seulement les bons d'un rapport d'intervention qui n'a
+     * pas à attendre, ou rien (vide).
+     */
+    private static function montre(string $contexte, array $options): string
+    {
+        return match (true) {
+            $contexte === 'atelier' => PluginControledepartConfig::rapportAtelier() ? $contexte : '',
+            $contexte !== 'rapport' || PluginControledepartConfig::rapportIntervention(!empty($options['atelier'])) => $contexte,
+            default                 => ($options['bons'] ?? []) !== [] ? 'bon' : '',
+        };
+    }
+
     // ---- Affichage ---------------------------------------------------------------------------------------------------
 
     public static function afficher(int $tickets_id, string $contexte, array $options): string
     {
+        if (self::montre($contexte, $options) === '') {
+            return '';
+        }
         $data = self::donnees($tickets_id, $contexte, $options);
         if ($data === null) {
             // Un PC neuf n'est relié à son bon que par le texte du PDF, lu une fois la fenêtre ouverte : la carte attend, cachée.
@@ -94,7 +110,7 @@ class PluginControledepartCarte
             'manque'        => false,
             'attendu'       => false,
             'sans_materiel' => false,
-            'sans_numero'   => self::sansNumero(),
+            'sans_numero'   => self::sansNumero($tickets_id),
             'listes'        => [],
             'pcs'           => [],
             'questions'     => false,
@@ -114,7 +130,8 @@ class PluginControledepartCarte
     public static function donnees(int $tickets_id, string $contexte, array $options): ?array
     {
         $ticket = new Ticket();
-        if ($tickets_id > 0 && !$ticket->getFromDB($tickets_id)) {
+        $shown  = self::montre($contexte, $options);
+        if ($shown === '' || ($tickets_id > 0 && !$ticket->getFromDB($tickets_id))) {
             return null;
         }
         $data      = self::commun($tickets_id, $contexte, $options);
@@ -127,7 +144,7 @@ class PluginControledepartCarte
         $expected  = $open ? PluginControledepartTicket::reponseAttendue($tickets_id, $entity, $workshop) : 0;
 
         // Bon seul : les PC qu'il concerne. Sinon, tous ceux du ticket aussi.
-        $rows   = $contexte === 'bon' ? [] : self::parCode($tickets_id);
+        $rows   = $shown === 'bon' ? [] : self::parCode($tickets_id);
         $hidden = false;
         foreach (array_map(PluginControledepartMoteur::fiche(...), $decision['fiches']) as $f) {
             if ((int) $f['tickets_id'] === $tickets_id || Session::haveAccessToEntity((int) $f['entities_id'])) {
@@ -223,16 +240,18 @@ class PluginControledepartCarte
     }
 
     /** Ces fenêtres n'ont pas le choix « PC sans numéro » : le message dit où il est, ou à qui le demander. */
-    private static function sansNumero(): string
+    private static function sansNumero(int $tickets_id): string
     {
-        return PluginControledepartPassage::canCreate()
-            ? __('PC sans numéro : onglet « Contrôle départ » du ticket, « Nouveau contrôle ».', 'controledepart')
-            : __('PC sans numéro : demander à un responsable de créer sa fiche.', 'controledepart');
+        return match (true) {
+            !PluginControledepartPassage::canCreate()       => __('PC sans numéro : demander à un responsable de créer sa fiche.', 'controledepart'),
+            PluginControledepartTicket::aOnglet($tickets_id) => __('PC sans numéro : onglet « Contrôle départ » du ticket, « Nouveau contrôle ».', 'controledepart'),
+            default                                         => __('PC sans numéro : menu Gestion › Contrôle départ, « Ajouter ».', 'controledepart'),
+        };
     }
 
-    public static function fauxNumero(string $code): string
+    public static function fauxNumero(string $code, int $tickets_id): string
     {
-        return sprintf(__('« %s » n\'est pas un vrai numéro de série. Relire l\'étiquette.', 'controledepart'), $code) . ' ' . self::sansNumero();
+        return sprintf(__('« %s » n\'est pas un vrai numéro de série. Relire l\'étiquette.', 'controledepart'), $code) . ' ' . self::sansNumero($tickets_id);
     }
 
     /**
@@ -242,7 +261,7 @@ class PluginControledepartCarte
     private static function empeche(string $code, int $tickets_id): string
     {
         if (PluginControledepartCode::estBidon($code)) {
-            return self::fauxNumero($code);
+            return self::fauxNumero($code, $tickets_id);
         }
         $f = PluginControledepartMoteur::ficheActive($code);
         if ($f === null || (int) $f['tickets_id'] === $tickets_id) {
