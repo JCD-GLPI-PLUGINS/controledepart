@@ -9,9 +9,11 @@ $key    = '';
 $card   = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $section = (string) ($_POST['section'] ?? '');
+    $section = is_string($_POST['section'] ?? null) ? $_POST['section'] : '';
     $list    = (int) ($_POST['listes_id'] ?? 0);
     $card    = match ($section) {
+        // La rubrique ouverte à l'écran ; les autres formulaires sont chacun dans la leur.
+        'general' => in_array($_POST['onglet'] ?? '', array_keys(PluginControledepartConfig::onglets()), true) ? $_POST['onglet'] : '',
         'listes' => $list > 0 && !isset($_POST['liste_retirer']) ? 'liste-' . $list : 'listes', 'motifs' => 'motifs', 'liaisons' => 'cles', 'correspondances' => 'correspondances', '' => 'mails', default => '',
     };
     try {
@@ -48,5 +50,5 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 // Une saisie refusée, une clé tout juste créée, ou un profil sans droit sur Configuration → Générale : la page seule.
 Html::header(PluginControledepartConfig::getTypeName(), '', 'config', 'config');
-PluginControledepartConfig::afficher($errors, $key, $key === '' && $errors !== [] && str_starts_with($card, 'liste-') || $card === 'motifs' ? $card : '');
+PluginControledepartConfig::afficher($errors, $key, $card);
 Html::footer();

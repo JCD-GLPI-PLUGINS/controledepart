@@ -480,6 +480,24 @@
       $all(form, '[data-cd-rang]').forEach((input, i) => { input.value = i + 1; });
    }
 
+   /** Réglages : retient que ce formulaire a changé, et dans quelle rubrique. */
+   function changed(element) {
+      const form = element.closest('[data-cd-ouvrir] form');
+      const pane = element.closest('.tab-pane');
+      if (form && pane) {
+         form.cdModifie = (form.cdModifie || new Set()).add(document.getElementById(pane.getAttribute('aria-labelledby')).innerText.trim());
+         window.setHasUnsavedChanges(true);
+      }
+   }
+
+   /** Réglages : ouvre l'onglet qui contient cet élément. */
+   function openTab(element) {
+      const pane = element.closest('[data-cd-ouvrir] .tab-pane');
+      if (pane && !pane.classList.contains('active')) {
+         window.bootstrap.Tab.getOrCreateInstance(document.getElementById(pane.getAttribute('aria-labelledby'))).show();
+      }
+   }
+
    if (!window.ControleDepart) {
       // Sur `window`, avant tous les autres : la fenêtre ne se ferme pas et rien ne part avant la vérification.
       window.addEventListener('submit', (event) => {
@@ -621,6 +639,9 @@
             return;
          }
          const row = button.closest('[data-cd-ligne]');
+         if (['cdAjouter', 'cdRetirer', 'cdMonter', 'cdDescendre'].some((action) => action in button.dataset)) {
+            changed(button);
+         }
          if ('cdAjouter' in button.dataset) {
             const form = button.closest('form');
             const body = form.querySelector('tbody');
@@ -661,8 +682,15 @@
          if (!form.closest('[data-cd]')) {
             return;
          }
-         if (form.dataset.cdConfirmer && !window.confirm(form.dataset.cdConfirmer)) {
+         // Réglages : chaque formulaire part seul. Ce qui attend dans une autre rubrique serait perdu sans rien dire.
+         const waiting = $all(document, '[data-cd-ouvrir] form').filter((other) => other !== form && other.cdModifie);
+         const lost    = Array.from(new Set(waiting.flatMap((other) => Array.from(other.cdModifie))));
+         if ((lost.length > 0 && !window.confirm('Pas encore sauvegardé : ' + lost.join(', ') + '. Continuer et perdre ces changements ?'))
+            || (form.dataset.cdConfirmer && !window.confirm(form.dataset.cdConfirmer))) {
             event.preventDefault();
+            if ($all(document, '[data-cd-ouvrir] form').some((other) => other.cdModifie)) {
+               window.setHasUnsavedChanges(true); // GLPI croit la page envoyée.
+            }
             return;
          }
          if ('cdRangs' in form.dataset) {
@@ -677,6 +705,30 @@
             form.dataset.cdParti = '1';
          }
       });
+      // Par jQuery : les listes de GLPI n'annoncent leurs changements que par lui.
+      window.jQuery(document).on('input change', '[data-cd-ouvrir] form', (event) => { changed(event.target); });
+      document.addEventListener('shown.bs.tab', (event) => {
+         // GLPI 11 vide tous les onglets de la page quand on change d'onglet principal : la rubrique ouverte revient.
+         $all(document, '[data-cd-ouvrir] [role="tab"]').forEach((tab) => {
+            const pane = document.getElementById(tab.getAttribute('aria-controls'));
+            pane.classList.toggle('active', tab.classList.contains('active'));
+            pane.classList.toggle('show', tab.classList.contains('active'));
+         });
+         if (event.target.closest('[data-cd-ouvrir]')) {
+            const name = event.target.id.replace('cd_onglet_', '');
+            document.querySelector('[data-cd-onglet]').value = name;
+            history.replaceState(history.state, '', '#cd-' + name);
+         }
+      });
+      // Un champ mal rempli dans une rubrique fermée : elle s'ouvre, sinon le navigateur bloque sans rien dire.
+      let shown = false;
+      document.addEventListener('invalid', (event) => {
+         if (!shown && event.target.closest('[data-cd-ouvrir] .tab-pane')) {
+            shown = true;
+            setTimeout(() => { shown = false; });
+            openTab(event.target);
+         }
+      }, true);
       window.addEventListener('pageshow', () => {
          $all(document, '[data-cd-parti]').forEach((form) => { delete form.dataset.cdParti; });
       });
@@ -693,11 +745,20 @@
 
    window.ControleDepart = Object.assign(window.ControleDepart || {}, { init: init, refus: refuse, refaire: again });
    init(document);
-   // Réglages : la carte qui vient d'être enregistrée se rouvre.
+   // Réglages : la rubrique d'où vient l'enregistrement se rouvre, et la liste avec (« #cd-mails », « #cd-liste-3 »).
    const page = document.querySelector('[data-cd-ouvrir]');
-   const target = page && document.getElementById(page.dataset.cdOuvrir || (/^#cd-[a-z]+(-\d+)?$/.test(location.hash) ? location.hash.slice(1) : ''));
-   if (target) {
-      target.open = true;
-      target.scrollIntoView();
+   if (page) {
+      const wanted = page.dataset.cdOuvrir || (/^#cd-([a-z]+(-\d+)?)$/.exec(location.hash) || [])[1] || '';
+      const card = document.getElementById('cd_rubrique_' + wanted) || document.getElementById('cd_' + wanted.replace('-', '_'));
+      if (card) {
+         openTab(card);
+         if (!card.matches('.tab-pane')) {
+            card.open = true;
+            if (!page.dataset.cdOuvrir) { // Sinon un message ou une clé attend en haut de la page.
+               card.style.scrollMarginTop = '75px';
+               card.scrollIntoView();
+            }
+         }
+      }
    }
 }());

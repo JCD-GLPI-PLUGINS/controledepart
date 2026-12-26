@@ -187,14 +187,14 @@ class PluginControledepartMailtemplate
     }
 
     /**
-     * Carte « Modèles de mails » de la configuration du plugin : chaque modèle, son état, et de quoi reprendre le texte
-     * du plugin quand il a été modifié. Formulaire à part : à placer hors de celui de la page.
+     * Carte des modèles livrés : chaque modèle, son état, et de quoi reprendre le texte du plugin quand il a été modifié.
      *
      * @param array<string,array> $defs clé => modèle
+     * @param string              $form formulaire de la page que ces boutons envoient
      */
-    public static function card(array $defs, string $action): string
+    public static function card(array $defs, string $form): string
     {
-        $can  = Session::haveRight('notification', READ);
+        $can  = NotificationTemplate::canView();
         $rows = '';
         foreach ($defs as $key => $def) {
             $state = self::state($def);
@@ -207,7 +207,7 @@ class PluginControledepartMailtemplate
             }
             $rows .= '<tr><td>' . $label . '</td><td>' . ($state === 'custom' ? 'Modifié, texte conservé' : 'À jour') . '</td><td class="text-end">'
                 . ($state === 'custom'
-                    ? '<button type="submit" class="btn btn-sm btn-outline-secondary" name="mailtemplate_restore" value="' . htmlspecialchars((string) $key, ENT_QUOTES)
+                    ? '<button type="submit" form="' . htmlspecialchars($form, ENT_QUOTES) . '" class="btn btn-sm btn-outline-secondary" name="mailtemplate_restore" value="' . htmlspecialchars((string) $key, ENT_QUOTES)
                         . '" onclick="return confirm(\'Remplacer le texte modifié par celui du plugin ?\')">Reprendre le nouveau modèle</button>'
                     : '')
                 . '</td></tr>';
@@ -215,10 +215,10 @@ class PluginControledepartMailtemplate
         if ($rows === '') {
             return '';
         }
-        return '<form method="post" action="' . htmlspecialchars($action, ENT_QUOTES) . '"><div class="card mb-3">'
-            . '<div class="card-header"><h3 class="card-title"><i class="ti ti-mail me-2"></i>Modèles de mails</h3></div>'
+        return '<div class="card mb-3">'
+            . '<div class="card-header"><h3 class="card-title"><i class="ti ti-template me-2"></i>Modèles livrés avec le plugin</h3></div>'
             . '<div class="table-responsive"><table class="table card-table table-vcenter"><thead><tr><th>Modèle</th><th>État</th><th></th></tr></thead><tbody>' . $rows . '</tbody></table></div>'
-            . '</div>' . Html::closeForm(false);
+            . '</div>';
     }
 
     /** Clic sur « Reprendre le nouveau modèle ». @return bool vrai si la page a demandé cette action */

@@ -8,10 +8,13 @@ nav_order: 4
 
 **Configuration → Générale**, onglet **Contrôle départ** (ou la clé à molette, dans **Configuration → Plugins**).
 
-Un seul bouton **Sauvegarder** enregistre les réglages, des niveaux à la feuille. Plus bas, les listes, les motifs et les clés ont
-chacun leur bouton. Si un réglage est refusé, la page dit lequel, garde la saisie et enregistre le reste.
+Une rubrique par onglet, en haut : **Niveaux, Responsables, Listes, Motifs, Matériel, Mails, Feuille, Liaisons**.
 
-## Niveau de contrôle
+**Sauvegarder** enregistre d'un coup Niveaux, Responsables, Matériel, Mails et Feuille. Les listes, les motifs et les liaisons ont
+chacun leur bouton : la page demande avant de perdre un autre onglet pas encore sauvegardé. Si un réglage est refusé, elle ouvre
+son onglet, garde la saisie et enregistre le reste.
+
+## Niveaux
 
 ![Les niveaux](../images/reglages_niveaux.png)
 
@@ -30,7 +33,7 @@ ticket d'atelier sans aucun contrôle. Un PC qui a une fiche suit son niveau.
 Un ou plusieurs groupes de GLPI. **Remplaçants** : une personne, jusqu'à une date incluse. La page montre qui est responsable
 aujourd'hui.
 
-## Matériel et tickets d'atelier
+## Matériel
 
 - **Types concernés** : un type retiré ne demande pas de validation. Le contrôle est gardé. Les PC en attente suivent aussitôt.
 - **Libellé du client** : le nom de l'entité, son commentaire, ou les deux.
@@ -38,10 +41,7 @@ aujourd'hui.
 - **Tickets d'atelier** (facultatif) : les groupes ou les catégories de tickets de l'atelier. Remplir ce réglage permet de
   reconnaître un SAV **avant même son rapport d'atelier**. Vide, un PC n'est un SAV que s'il a déjà une fiche de SAV en cours. Un
   ticket d'atelier sans PC contrôlé demande de faire le contrôle, ou de répondre **Aucun matériel concerné**.
-
-## Lots de PC neufs
-
-PC à regarder dans un lot de neufs : un minimum, ou un pourcentage s'il donne plus, ou tous.
+- **Lots de PC neufs** : les PC à regarder, un minimum, ou un pourcentage s'il donne plus, ou tous.
 
 ## Mails
 
@@ -49,14 +49,17 @@ PC à regarder dans un lot de neufs : un minimum, ou un pourcentage s'il donne p
 
 Cinq mails : demande de validation, refus, rappel, départ forcé, départ non contrôlé.
 
-- **Un menu par mail** choisit son modèle. Celui utilisé aujourd'hui est déjà choisi. Pour en proposer un autre, le créer dans
-  **Configuration → Notifications → Modèles de notifications**, avec le type « Contrôle ».
+- **Un menu par mail** choisit son modèle, parmi tous ceux de GLPI. Celui utilisé aujourd'hui est déjà choisi.
+- **Créer un modèle** ouvre l'écran de GLPI à part. Avec le type « Contrôle », GLPI y propose les balises du plugin ; elles marchent
+  aussi avec un autre type. La liste est sous **Balises prises en charge**.
+- Un modèle doit avoir un **texte** (onglet **Traductions de modèle**, dans GLPI). Sans texte, il est refusé : GLPI n'enverrait
+  rien.
 - Les modèles livrés sont neutres : le logo et le nom de la société s'ajoutent dans chaque modèle.
 - Les destinataires et l'arrêt d'un mail se règlent dans **Configuration → Notifications**.
 - **Rappel** aux responsables après 2 heures d'attente, pendant les heures du calendrier de l'entité. Un seul mail pour tout ce
   qui attend. Un responsable limité à certains clients ne reçoit que les leurs.
 
-En bas de l'onglet, une carte dit si chaque modèle livré est à jour. Un modèle modifié n'est jamais remplacé tout seul :
+Une carte dit si chaque modèle livré est à jour. Un modèle modifié n'est jamais remplacé tout seul :
 **Reprendre le nouveau modèle** le fait sur demande.
 
 ## Feuille
@@ -72,6 +75,6 @@ pour un type précis. Au-delà de 7 points, un avertissement le signale : une li
 
 Changer une liste ne change pas les contrôles déjà faits.
 
-## Motifs de refus
+## Motifs
 
 Les choix proposés au responsable. **Précision obligatoire** demande une phrase en plus.
