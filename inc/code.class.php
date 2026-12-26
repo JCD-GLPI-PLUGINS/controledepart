@@ -15,7 +15,7 @@ class PluginControledepartCode
     /** Numéros que les fabricants laissent dans le BIOS (comparés sans majuscules, espaces ni points). */
     public const BIDONS = [
         'To be filled by O.E.M.', 'Default string', 'System Serial Number', 'Chassis Serial Number', 'Not Specified',
-        'Not Applicable', 'N/A', 'None', 'Unknown', 'Invalid', 'OEM', '123456789', '0123456789', '1234567890',
+        'Not Applicable', 'N/A', 'None', 'Null', 'Unknown', 'Invalid', 'OEM', '123456789', '0123456789', '1234567890',
     ];
 
     /** Majuscules, sans espace ni caractère invisible. Les tirets restent. */
@@ -30,10 +30,17 @@ class PluginControledepartCode
         return mb_strtoupper((string) $code, 'UTF-8');
     }
 
+    /** Texte tapé, sans espace au bord. Le mot « NULL » seul est vide : la base de GLPI le confond avec une absence de valeur. */
+    public static function texte($brut, int $max = 255): string
+    {
+        $text = is_scalar($brut) ? mb_substr(trim((string) $brut), 0, $max) : '';
+        return strcasecmp($text, 'null') === 0 ? '' : $text;
+    }
+
     /** Bon de commande : majuscules, sans espace au début ni à la fin. */
     public static function commande($brut): string
     {
-        return is_scalar($brut) ? mb_strtoupper(trim(preg_replace('/[\p{Z}\p{C}]+/u', ' ', (string) $brut) ?? ''), 'UTF-8') : '';
+        return is_scalar($brut) ? mb_strtoupper(self::texte(preg_replace('/[\p{Z}\p{C}]+/u', ' ', (string) $brut) ?? '', self::MAX), 'UTF-8') : '';
     }
 
     /** Le numéro ne désigne aucun PC en particulier : vide, trop court, laissé par le fabricant… */

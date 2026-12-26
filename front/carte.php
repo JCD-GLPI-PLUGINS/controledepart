@@ -85,7 +85,9 @@ try {
                 $denied();
         }
     }
-    $end(['ok' => true, 'message' => $message, 'etat' => PluginControledepartCarte::etat($tickets_id, $context, $options)]);
+    // La session a été rouverte depuis un autre onglet : la fenêtre restée ouverte a besoin d'un nouveau jeton.
+    $jeton = !$post && !empty($in['jeton']) ? ['csrf' => Session::getNewCSRFToken()] : [];
+    $end($jeton + ['ok' => true, 'message' => $message, 'etat' => PluginControledepartCarte::etat($tickets_id, $context, $options)]);
 } catch (PluginControledepartRefus $e) {
     $end(['ok' => false, 'message' => $e->getMessage(), 'etat' => PluginControledepartCarte::etat($tickets_id, $context, $options)]);
 } catch (Throwable $e) {

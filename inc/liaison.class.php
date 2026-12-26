@@ -49,7 +49,7 @@ class PluginControledepartLiaison
     {
         global $DB;
 
-        $name = mb_substr(trim($name), 0, 255);
+        $name = PluginControledepartCode::texte($name);
         if ($name === '' || !in_array($type, self::TYPES, true)) {
             throw new PluginControledepartRefus(__('Indiquer un nom et choisir l\'outil à relier.', 'controledepart'));
         }

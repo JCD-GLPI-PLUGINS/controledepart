@@ -54,6 +54,7 @@ class PluginControledepartMessage
         if (mb_strlen($value) > $max) {
             throw PluginControledepartApiErreur::champ($nom, sprintf(__('%d caractères au plus.', 'controledepart'), $max));
         }
+        $value = PluginControledepartCode::texte($value, $max);
         if ($value === '' && $requis) {
             throw self::manque($nom);
         }

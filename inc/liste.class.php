@@ -174,7 +174,7 @@ class PluginControledepartListe
         foreach (self::points($usage, $type_appareil) as $i => $point) {
             $line    = is_array($posted[$point['code']] ?? null) ? $posted[$point['code']] : [];
             $answer  = (string) ($line['reponse'] ?? '');
-            $comment = trim((string) ($line['commentaire'] ?? ''));
+            $comment = PluginControledepartCode::texte($line['commentaire'] ?? '', self::COMMENTAIRE_MAX + 1);
             if (!in_array($answer, self::REPONSES, true)) {
                 $missing[] = $point['libelle'];
                 continue;
@@ -243,7 +243,7 @@ class PluginControledepartListe
         $lines = [];
         $seen  = [];
         foreach (is_array($post['points'] ?? null) ? $post['points'] : [] as $line) {
-            $label = trim(preg_replace('/\s+/u', ' ', (string) ($line['libelle'] ?? '')) ?? '');
+            $label = PluginControledepartCode::texte(preg_replace('/\s+/u', ' ', (string) ($line['libelle'] ?? '')) ?? '', 256);
             if ($label === '') {
                 continue;
             }
@@ -359,7 +359,7 @@ class PluginControledepartListe
 
         $lines = [];
         foreach (is_array($post['motifs'] ?? null) ? $post['motifs'] : [] as $line) {
-            $name = mb_substr(trim((string) ($line['name'] ?? '')), 0, 255);
+            $name = PluginControledepartCode::texte($line['name'] ?? '');
             if ($name !== '') {
                 $lines[] = ['id' => (int) ($line['id'] ?? 0), 'name' => $name, 'avec_texte' => empty($line['avec_texte']) ? 0 : 1,
                             'is_active' => empty($line['is_active']) ? 0 : 1, 'rang' => (int) ($line['rang'] ?? 0)];

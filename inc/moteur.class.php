@@ -156,7 +156,8 @@ class PluginControledepartMoteur
     public static function ficheActive(string $code): ?array
     {
         global $DB;
-        return $code === '' ? null : $DB->request(['FROM' => self::table('passages'), 'WHERE' => ['code_actif' => $code]])->current();
+        // GLPI cherche le mot « NULL » comme une absence de valeur : il trouverait une fiche terminée.
+        return PluginControledepartCode::texte($code) === '' ? null : $DB->request(['FROM' => self::table('passages'), 'WHERE' => ['code_actif' => $code]])->current();
     }
 
     /** @return array<string,mixed> */
@@ -485,7 +486,7 @@ class PluginControledepartMoteur
             'client_connu'   => $entity === null ? 0 : 1,
             'code'           => $code,
             'code_actif'     => $code,
-            'numero_brut'    => mb_substr($raw, 0, 255),
+            'numero_brut'    => PluginControledepartCode::texte($raw),
             // Numéro interne rescanné au passage suivant : il le reste.
             'numero_interne' => (int) ($raw === '' || !empty($c['numero_interne'])
                 || countElementsInTable(self::table('passages'), ['code' => $code, 'numero_interne' => 1]) > 0),
@@ -556,8 +557,9 @@ class PluginControledepartMoteur
             $changes[] = sprintf(__('ticket %d', 'controledepart'), $c['tickets_id']);
         }
         foreach (['marque', 'modele'] as $field) {
-            if (isset($c[$field]) && (trim((string) $c[$field]) !== '' || !empty($c['vider']))) {
-                $values[$field] = mb_substr(trim((string) $c[$field]), 0, 255);
+            $text = PluginControledepartCode::texte($c[$field] ?? '');
+            if ($text !== '' || (isset($c[$field]) && !empty($c['vider']))) {
+                $values[$field] = $text;
             }
         }
         if (isset($values['entities_id']) || isset($values['commande'])) {
@@ -1201,7 +1203,7 @@ class PluginControledepartMoteur
         if ($motif === null) {
             throw new PluginControledepartRefus(__('Choisir le motif du refus.', 'controledepart'));
         }
-        $precision = mb_substr(trim($precision), 0, 1000);
+        $precision = PluginControledepartCode::texte($precision, 1000);
         if ($motif['avec_texte'] && $precision === '') {
             throw new PluginControledepartRefus(sprintf(__('Motif « %s » : préciser en quelques mots.', 'controledepart'), $motif['name']));
         }
@@ -1274,8 +1276,8 @@ class PluginControledepartMoteur
     public static function forcer(array $ids, string $motif, string $precision): int
     {
         PluginControledepartResponsable::exiger();
-        $motif     = mb_substr(trim($motif), 0, 255);
-        $precision = mb_substr(trim($precision), 0, 1000);
+        $motif     = PluginControledepartCode::texte($motif);
+        $precision = PluginControledepartCode::texte($precision, 1000);
         if ($motif === '' || $precision === '') {
             throw new PluginControledepartRefus(__('Départ forcé : indiquer le motif et la précision.', 'controledepart'));
         }
@@ -1335,7 +1337,7 @@ class PluginControledepartMoteur
     public static function clore(int $fiches_id, string $motif): void
     {
         PluginControledepartResponsable::exiger();
-        $motif = mb_substr(trim($motif), 0, 255);
+        $motif = PluginControledepartCode::texte($motif);
         if ($motif === '') {
             throw new PluginControledepartRefus(__('Indiquer pourquoi la fiche est fermée.', 'controledepart'));
         }
@@ -1364,7 +1366,7 @@ class PluginControledepartMoteur
     public static function annulerValidation(int $fiches_id, string $raison): void
     {
         PluginControledepartResponsable::exiger();
-        $raison = mb_substr(trim($raison), 0, 255);
+        $raison = PluginControledepartCode::texte($raison);
         if ($raison === '') {
             throw new PluginControledepartRefus(__('Indiquer pourquoi la validation est annulée.', 'controledepart'));
         }
@@ -1447,7 +1449,7 @@ class PluginControledepartMoteur
                 }
             }
             $now  = self::now();
-            $name = mb_substr(trim($name), 0, 255);
+            $name = PluginControledepartCode::texte($name);
             $DB->insert(self::table('lots'), [
                 'name' => $name !== '' ? $name : sprintf(__('Lot du %s', 'controledepart'), Html::convDateTime($now)),
                 'entities_id' => $rows[0]['entities_id'], 'client_connu' => $rows[0]['client_connu'], 'genre' => 'manuel',
@@ -1804,7 +1806,7 @@ class PluginControledepartMoteur
     public static function annulerDepart(int $fiches_id, string $raison): void
     {
         PluginControledepartResponsable::exiger();
-        $raison = mb_substr(trim($raison), 0, 255);
+        $raison = PluginControledepartCode::texte($raison);
         if ($raison === '') {
             throw new PluginControledepartRefus(__('Indiquer pourquoi le départ est annulé.', 'controledepart'));
         }

@@ -100,10 +100,14 @@
                      <template>{{ _self.point({'id': 0, 'libelle': '', 'obligatoire': 1, 'is_active': 1}, 'points[__i__]') }}</template>
                      <div class="card-footer d-flex gap-2">
                         <button type="button" class="btn btn-outline-secondary" data-cd-ajouter><i class="ti ti-plus me-1" aria-hidden="true"></i>{{ __('Ajouter un point', 'controledepart') }}</button>
-                        {% if liste.type_appareil %}<button type="submit" class="btn btn-ghost-secondary" name="liste_retirer" value="1" formnovalidate title="{{ __('La liste « Tous les types » la remplace.', 'controledepart') }}"><i class="ti ti-trash me-1" aria-hidden="true"></i>{{ __('Retirer cette liste', 'controledepart') }}</button>{% endif %}
+                        {% if liste.type_appareil %}<button type="submit" class="btn btn-ghost-secondary" form="cd-retirer-{{ liste.id }}" title="{{ __('La liste « Tous les types » la remplace.', 'controledepart') }}"><i class="ti ti-trash me-1" aria-hidden="true"></i>{{ __('Retirer cette liste', 'controledepart') }}</button>{% endif %}
                         <button type="submit" class="btn btn-primary ms-auto" name="enregistrer" value="1"><i class="ti ti-device-floppy me-1" aria-hidden="true"></i>{{ _x('button', 'Save') }}</button>
                      </div>
                   </form>
+                  {# Son propre formulaire : la touche Entrée, dans un point, sauvegarde. #}
+                  {% if liste.type_appareil %}<form method="post" action="{{ page }}" id="cd-retirer-{{ liste.id }}" data-cd-envoi data-cd-confirmer="{{ __('Retirer cette liste ? La liste « Tous les types » la remplace.', 'controledepart') }}">
+                     <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="section" value="listes"><input type="hidden" name="listes_id" value="{{ liste.id }}"><input type="hidden" name="liste_retirer" value="1">
+                  </form>{% endif %}
                </details>
             {% endfor %}
             {{ _self.debut(page, section) }}
