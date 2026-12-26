@@ -215,6 +215,51 @@ class PluginControledepartNotificationTargetPassage extends NotificationTarget
         return $defs;
     }
 
+    /**
+     * Modèle utilisé aujourd'hui par chaque mail : celui de la notification de GLPI, seul endroit où il est rangé.
+     *
+     * @return array<string,array{nom:string,notification:int,lien:int,modele:int}> événement => modèle
+     */
+    public static function choix(): array
+    {
+        global $DB;
+
+        $list = [];
+        foreach ((new self())->getEvents() as $event => $name) {
+            $row = $DB->request(['SELECT' => 'id', 'FROM' => 'glpi_notifications', 'WHERE' => ['itemtype' => PluginControledepartPassage::class, 'event' => $event], 'ORDER' => 'id', 'LIMIT' => 1])->current();
+            if ($row === null) {
+                continue;
+            }
+            $link = $DB->request(['FROM' => 'glpi_notifications_notificationtemplates', 'WHERE' => ['notifications_id' => (int) $row['id'], 'mode' => Notification_NotificationTemplate::MODE_MAIL], 'ORDER' => 'id', 'LIMIT' => 1])->current();
+            $list[$event] = ['nom' => $name, 'notification' => (int) $row['id'], 'lien' => (int) ($link['id'] ?? 0), 'modele' => (int) ($link['notificationtemplates_id'] ?? 0)];
+        }
+        return $list;
+    }
+
+    /** Enregistre les modèles choisis (champs « mail_… »). @return string[] erreurs */
+    public static function choisir(array $post): array
+    {
+        $changes = [];
+        foreach (self::choix() as $event => $mail) {
+            $id = (int) ($post['mail_' . $event] ?? 0);
+            if ($id <= 0 || $id === $mail['modele']) {
+                continue;
+            }
+            if (countElementsInTable('glpi_notificationtemplates', ['id' => $id, 'itemtype' => PluginControledepartPassage::class]) === 0) {
+                return [sprintf(__('%s : ce modèle de mail n\'existe plus. En choisir un autre.', 'controledepart'), $mail['nom'])];
+            }
+            $changes[] = $mail + ['choisi' => $id];
+        }
+        foreach ($changes as $mail) {
+            $link  = new Notification_NotificationTemplate();
+            $input = ['notificationtemplates_id' => $mail['choisi']];
+            $mail['lien'] > 0
+                ? $link->update(['id' => $mail['lien']] + $input)
+                : $link->add(['notifications_id' => $mail['notification'], 'mode' => Notification_NotificationTemplate::MODE_MAIL] + $input);
+        }
+        return [];
+    }
+
     /** Crée ce qui manque, met à jour les modèles jamais modifiés. Le reste est à l'administrateur. */
     public static function install(): void
     {

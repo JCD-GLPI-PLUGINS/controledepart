@@ -17,7 +17,7 @@ define('PLUGIN_CONTROLEDEPART_MIN_GLPI', '12.0.0');
 define('PLUGIN_CONTROLEDEPART_MAX_GLPI', '12.0.99');
 define('PLUGIN_CONTROLEDEPART_DIR', __DIR__);
 // À augmenter à chaque changement d'un fichier de public/ : sinon le navigateur garde l'ancien.
-define('PLUGIN_CONTROLEDEPART_ASSETS_REV', '1');
+define('PLUGIN_CONTROLEDEPART_ASSETS_REV', '2');
 
 /**
  * Appels des outils reliés : ni session ni cookie, chaque script vérifie lui-même sa clé de liaison. À déclarer ici :
@@ -75,7 +75,10 @@ function plugin_init_controledepart(): void
     Plugin::registerClass(PluginControledepartTicket::class, ['addtabon' => Ticket::class]);
 
     if (Session::haveRight(PluginControledepartConfig::$rightname, UPDATE)) {
-        $PLUGIN_HOOKS[Hooks::CONFIG_PAGE][$key] = 'front/config.form.php';
+        Plugin::registerClass(PluginControledepartConfig::class, ['addtabon' => Config::class]);
+        // Onglet de Configuration → Générale. Sans droit sur cette page de GLPI, les mêmes réglages s'ouvrent seuls.
+        $PLUGIN_HOOKS[Hooks::CONFIG_PAGE][$key] = Session::haveRight('config', READ)
+            ? '../../front/config.form.php?forcetab=' . urlencode(PluginControledepartConfig::class . '$1') : 'front/config.form.php';
     }
     $PLUGIN_HOOKS[Hooks::MENU_TOADD][$key] = ['management' => PluginControledepartMenu::class];
 }

@@ -4,6 +4,8 @@ if (!defined('GLPI_ROOT')) {
     die("Sorry. You can't access this file directly");
 }
 
+use Glpi\Application\View\TemplateRenderer;
+
 /**
  * Réglages du plugin, rangés dans les réglages de GLPI (glpi_configs, contexte « plugin:controledepart »), et niveaux
  * de contrôle.
@@ -58,9 +60,27 @@ class PluginControledepartConfig extends CommonGLPI
         return 'ti ti-truck-delivery';
     }
 
-    public static function getConfigUrl(string $section = ''): string
+    /** Les réglages : l'onglet de Configuration → Générale, ou la page seule pour qui n'a pas droit à cette page. */
+    public static function getConfigUrl(string $card = ''): string
     {
-        return self::webDir() . '/front/config.form.php' . ($section !== '' ? '?section=' . rawurlencode($section) : '');
+        global $CFG_GLPI;
+        $url = Session::haveRight('config', READ)
+            ? ($CFG_GLPI['root_doc'] ?? '') . '/front/config.form.php?forcetab=' . urlencode(self::class . '$1')
+            : self::webDir() . '/front/config.form.php';
+        return $url . ($card !== '' ? '#cd-' . $card : '');
+    }
+
+    public function getTabNameForItem(CommonGLPI $item, $withtemplate = 0)
+    {
+        return $item instanceof Config && Session::haveRight(self::$rightname, UPDATE) ? self::createTabEntry(self::getTypeName(), 0, null, self::getIcon()) : '';
+    }
+
+    public static function displayTabContentForItem(CommonGLPI $item, $tabnum = 1, $withtemplate = 0)
+    {
+        if ($item instanceof Config && Session::haveRight(self::$rightname, UPDATE)) {
+            self::afficher();
+        }
+        return true;
     }
 
     /** Adresse web du plugin (Plugin::getWebDir() n'existe plus depuis GLPI 12). */
@@ -262,10 +282,127 @@ class PluginControledepartConfig extends CommonGLPI
         }
     }
 
+    // ---- Écran ------------------------------------------------------------------------------------------------
+
+    /**
+     * Tous les réglages : ceux qu'un seul « Sauvegarder » enregistre, puis les listes, les motifs et les clés.
+     *
+     * @param string[] $errors ce qui vient d'être refusé ; la saisie est alors reprise de la page
+     * @param string   $key    clé tout juste créée : montrée dans cette réponse et nulle part ailleurs
+     */
+    public static function afficher(array $errors = [], string $key = '', string $card = ''): void
+    {
+        $values = [];
+        foreach (['niveau_neuf', 'niveau_sav', 'transition_fin', 'lot_min', 'lot_pct', 'lot_tous', 'relance_active', 'relance_heures', 'libelle_client', 'entite_defaut',
+                  'numeros_bidons', 'feuille_active', 'feuille_nom'] as $name) {
+            $values[$name] = self::get($name);
+        }
+        if ($values['transition_fin'] < date('Y-m-d')) {
+            // Finie : la case se décoche, et le prochain enregistrement oublie la date.
+            $values['transition_fin'] = '';
+        }
+        foreach (['groupes', 'types_concernes', 'tickets_groupes', 'tickets_categories'] as $name) {
+            $values[$name] = self::getList($name);
+        }
+        if ($errors !== []) {
+            // La saisie refusée reste à l'écran : ici les champs simples, plus bas les lignes.
+            foreach ($values as $name => $value) {
+                if (isset($_POST[$name]) && is_array($_POST[$name]) === is_array($value)) {
+                    $values[$name] = $_POST[$name];
+                }
+            }
+            $values['transition_fin'] = !empty($_POST['transition_active']) ? (string) ($_POST['transition_fin'] ?? '') : $values['transition_fin'];
+        }
+
+        // Lignes tapées dans un tableau que l'enregistrement vient de refuser, dans leur ordre à l'écran ; null sinon.
+        $typed = static function (string $section, string $name) use ($errors): ?array {
+            if ($errors === [] || !in_array($_POST['section'] ?? '', [$section, 'general'], true) || !is_array($_POST[$name] ?? null)) {
+                return null;
+            }
+            $rows = array_values(array_filter($_POST[$name], is_array(...)));
+            $rows = array_map(static fn(array $row): array => array_filter($row, is_scalar(...)), $rows);
+            usort($rows, static fn(array $a, array $b): int => (int) ($a['rang'] ?? 0) <=> (int) ($b['rang'] ?? 0));
+            return $rows;
+        };
+
+        $exceptions = [];
+        $lines      = $typed('niveaux', 'exceptions');
+        foreach ($lines === null ? self::exceptions() : [] as $id => $levels) {
+            $exceptions[$id] = $levels + ['nom' => self::client($id)];
+        }
+        foreach ($lines ?? [] as $line) {
+            $id = (int) ($line['entities_id'] ?? -1);
+            if ($id >= 0 && empty($line['retirer']) && Session::haveAccessToEntity($id)) {
+                $exceptions[$id] = ['neuf' => (int) ($line['neuf'] ?? 0), 'sav' => (int) ($line['sav'] ?? 0), 'nom' => self::client($id)];
+            }
+        }
+
+        $deputies = [];
+        $lines    = $typed('responsables', 'remplacants');
+        $people   = $lines === null ? PluginControledepartResponsable::remplacants()
+            : array_column(array_map(static fn(array $l): array => $l + ['users_id' => 0, 'date_fin' => ''], $lines), 'date_fin', 'users_id');
+        foreach ($people as $id => $end) {
+            if ((int) $id > 0) {
+                $deputies[(int) $id] = ['nom' => getUserName((int) $id), 'fin' => $end, 'fini' => $end !== '' && $end < date('Y-m-d')];
+            }
+        }
+
+        $lists = PluginControledepartListe::pourReglages();
+        $lines = $typed('listes', 'points');
+        foreach ($lines === null ? [] : $lists as $i => $list) {
+            if ((int) $list['id'] === (int) ($_POST['listes_id'] ?? 0)) {
+                $lists[$i]['points'] = array_map(static fn(array $l): array => ['id' => (int) ($l['id'] ?? 0), 'libelle' => (string) ($l['libelle'] ?? ''),
+                    'obligatoire' => empty($l['obligatoire']) ? 0 : 1, 'is_active' => empty($l['is_active']) ? 0 : 1], $lines);
+            }
+        }
+
+        $lines   = $typed('motifs', 'motifs');
+        $reasons = $lines === null ? PluginControledepartListe::motifs(false)
+            : array_map(static fn(array $l): array => ['id' => (int) ($l['id'] ?? 0), 'name' => (string) ($l['name'] ?? ''),
+                'avec_texte' => empty($l['avec_texte']) ? 0 : 1, 'is_active' => empty($l['is_active']) ? 0 : 1], $lines);
+
+        $mails = PluginControledepartNotificationTargetPassage::choix();
+        foreach ($errors === [] ? [] : $mails as $event => $mail) {
+            $mails[$event]['modele'] = (int) ($_POST['mail_' . $event] ?? $mail['modele']);
+        }
+
+        $page = self::webDir() . '/front/config.form.php';
+        TemplateRenderer::getInstance()->display('@controledepart/onglet_config.html.twig', [
+            'web'             => self::webDir(),
+            'rev'             => PLUGIN_CONTROLEDEPART_ASSETS_REV,
+            'page'            => $page,
+            'ouvert'          => $card !== '' ? 'cd-' . $card : '',
+            'erreurs'         => $errors,
+            'cle'             => $key,
+            'v'               => $values,
+            'niveaux'         => PluginControledepartPassage::niveaux(),
+            'niveaux_client'  => [0 => __('Comme au-dessus', 'controledepart')] + PluginControledepartPassage::niveaux(),
+            'types'           => PluginControledepartListe::types(),
+            'responsables'    => array_map(getUserName(...), PluginControledepartResponsable::liste()),
+            'exceptions'      => $exceptions,
+            'remplacants'     => $deputies,
+            'listes'          => $lists,
+            'usages'          => PluginControledepartListe::usages(),
+            'types_tous'      => PluginControledepartListe::types(true),
+            'conseil'         => PluginControledepartListe::CONSEIL,
+            'motifs'          => $reasons,
+            'outils'          => PluginControledepartLiaison::etats(),
+            'cles'            => PluginControledepartLiaison::liste(),
+            'types_cle'       => PluginControledepartLiaison::types(),
+            'correspondances' => PluginControledepartCorrespondance::liste(),
+            'adresse_api'     => self::fullUrl('/api/'),
+            'evenements'      => PluginControledepartHistorique::lire(['action' => 'liaison'], 20),
+            'logo'            => PluginControledepartFeuille::logo(),
+            'mails'           => $mails,
+            'type_modele'     => PluginControledepartPassage::getTypeName(1),
+            'textes_mails'    => PluginControledepartMailtemplate::card(PluginControledepartNotificationTargetPassage::modeles(), $page),
+        ]);
+    }
+
     // ---- Enregistrement ---------------------------------------------------------------------------------------
 
     /**
-     * Enregistre une section de la page de réglages.
+     * Enregistre une section des réglages, ou toutes celles du bouton « Sauvegarder » de l'onglet (« general »).
      *
      * @return string[] erreurs ; vide quand tout est enregistré. Une section est enregistrée en entier ou pas du tout.
      */
@@ -274,6 +411,25 @@ class PluginControledepartConfig extends CommonGLPI
         $ints = static fn($list): array => array_values(array_unique(array_filter(array_map('intval', is_array($list) ? $list : []))));
 
         switch ($section) {
+            case 'general':
+                // Un premier responsable et le niveau 3 se choisissent ensemble ; retirer le dernier et baisser le niveau aussi.
+                $people = self::saveSection('responsables', $post);
+                $levels = self::saveSection('niveaux', $post);
+                if ($people !== [] && $levels === []) {
+                    $people = self::saveSection('responsables', $post);
+                }
+                $errors = [...$people, ...$levels];
+                foreach (['materiel', 'lots', 'relance', 'mails', 'feuille'] as $part) {
+                    array_push($errors, ...self::saveSection($part, $post));
+                }
+                if ($errors !== []) {
+                    $errors[] = array_pop($errors) . ' ' . __('Le reste est enregistré.', 'controledepart');
+                }
+                return $errors;
+
+            case 'mails':
+                return PluginControledepartNotificationTargetPassage::choisir($post);
+
             case 'niveaux':
                 $neuf = (int) ($post['niveau_neuf'] ?? 0);
                 $sav  = (int) ($post['niveau_sav'] ?? 0);
@@ -286,7 +442,7 @@ class PluginControledepartConfig extends CommonGLPI
                 }
                 $highest = max([$neuf, $sav, ...array_map('max', array_values($exceptions) ?: [[0]])]);
                 if ($highest >= 3 && PluginControledepartResponsable::liste() === []) {
-                    return [__("Le niveau 3 et le niveau 4 demandent au moins un responsable. Choisir d'abord un groupe dans « Responsables », puis revenir ici.", 'controledepart')];
+                    return [__("Le niveau 3 et le niveau 4 demandent au moins un responsable. Choisir un groupe dans « Responsables », plus bas.", 'controledepart')];
                 }
                 $end = trim((string) ($post['transition_fin'] ?? ''));
                 if (!empty($post['transition_active'])) {
