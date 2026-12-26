@@ -13,7 +13,7 @@ nav_order: 2
 Hors des heures d'atelier : la mise à jour coupe les signatures quelques minutes.
 
 1. **Sauvegarder** la base et les dossiers `plugins/rp`, `plugins/gestion` et `files/_plugins`.
-2. Copier les nouveaux dossiers : `rp` 3.3.12, `gestion` 1.8.12, `controledepart` 1.0.0.
+2. Copier les nouveaux dossiers : `rp` 3.4.0, `gestion` 1.9.0, `controledepart` 1.0.0.
 3. **Configuration → Plugins** : **Mettre à jour** puis **Activer** « Rapport » (RP), puis « Gestion signature PDF » (Gestion).
 4. **Installer** puis **Activer** « Contrôle départ ».
 5. **RP Auto**, s'il est installé : GLPI l'a désactivé pendant la mise à jour de RP. L'**activer** de nouveau.
