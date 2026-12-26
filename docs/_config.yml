@@ -14,4 +14,8 @@ back_to_top_text: "Haut de page"
 mermaid:
   version: "10.9.1"
 
+aux_links:
+  "Dépôt GitHub": "https://github.com/JCD-GLPI-PLUGINS/controledepart"
+aux_links_new_tab: true
+
 footer_content: "Contrôle départ · Licence GPL v3+ · Les captures montrent des données fictives."
