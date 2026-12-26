@@ -16,7 +16,8 @@ if (!defined('GLPI_ROOT')) {
     }
     chdir($argv[1]);
     require './vendor/autoload.php';
-    (new \Glpi\Kernel\Kernel())->boot();
+    $kernel = new \Glpi\Kernel\Kernel(); // GLPI 12 le relit sous ce nom
+    $kernel->boot();
 }
 
 global $DB, $CFG_GLPI;
@@ -73,7 +74,7 @@ $login = static function (string $name): void {
     $auth->auth_succeded = true;
     $auth->user = new User();
     $auth->user->getFromDBbyName($name);
-    Session::init($auth);
+    Session::init($auth, true); // temporaire : hors du web, GLPI 12 ne peut pas enregistrer une connexion
     $_SESSION['glpi_use_mode'] = 0;
     PluginControledepartProfile::initProfile();
 };

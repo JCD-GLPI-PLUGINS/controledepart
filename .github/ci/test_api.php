@@ -1730,12 +1730,12 @@ $parties['limites'] = static function () use ($appel, $erreur, $socle, $kiosque,
     $erreur($r, 429, 'trop_appels', '121e appel');
     Essais::vrai((int) ($r[2]['retry-after'] ?? 0) >= 1 && (int) $r[2]['retry-after'] <= 60, 'Retry-After, en secondes', $r[2]['retry-after'] ?? null);
     Essais::egal(200, $appel('GET', 'ping.php', null, $kiosque)[0], 'l\'autre clé n\'est pas gênée');
-    $DB->delete($table, [1]);
+    $DB->delete($table, ['id' => ['>', 0]]);
     // Refusé pour trop d'appels : le même envoi passe ensuite.
     $m = $message($num('A'));
     $fill($key, 120);
     Essais::egal(429, $envoi($m)[0], 'envoi en trop');
-    $DB->delete($table, [1]);
+    $DB->delete($table, ['id' => ['>', 0]]);
     Essais::egal(201, $envoi($m)[0], '… accepté ensuite, avec le même identifiant');
     // Mauvaises clés en rafale, dans une même minute.
     if (time() % 60 > 25) {
@@ -1744,13 +1744,13 @@ $parties['limites'] = static function () use ($appel, $erreur, $socle, $kiosque,
     $codes = array_map(static fn(): int => $appel('GET', 'ping.php', null, 'cd_fausse')[0], range(1, 32));
     Essais::egal([401, 429], [$codes[0], $codes[31]], 'mauvaises clés en rafale : arrêtées');
     Essais::egal(200, $appel('GET', 'ping.php', null, $socle)[0], '… une bonne clé de la même adresse passe toujours');
-    $DB->delete($table, [1]);
+    $DB->delete($table, ['id' => ['>', 0]]);
     if (time() % 60 > 25) {
         sleep(61 - time() % 60);
     }
     $codes = array_map(static fn(): int => $appel('PUT', 'ping.php')[0], range(1, 32));
     Essais::egal([405, 429], [$codes[0], $codes[31]], 'mauvaises méthodes en rafale : arrêtées aussi');
-    $DB->delete($table, [1]);
+    $DB->delete($table, ['id' => ['>', 0]]);
 
     // Un autre enregistrement est en cours.
     $class = get_class($DB);

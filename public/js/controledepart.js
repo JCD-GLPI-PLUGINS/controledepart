@@ -183,8 +183,6 @@
          add('action', action);
          materials(form).forEach((line, i) => Object.keys(line).forEach((name) => add('materiels[' + i + '][' + name + ']', line[name])));
          new FormData(form).forEach((value, name) => { if (name.startsWith('cd_')) { add(name, value); } });
-         const meta = document.querySelector('meta[property="glpi:csrf_token"]');
-         options.headers['X-Glpi-Csrf-Token'] = meta ? meta.getAttribute('content') : '';
          options.body = data;
       } else {
          materials(form).forEach((line) => add('codes[]', line.serial));

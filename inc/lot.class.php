@@ -10,9 +10,9 @@ if (!defined('GLPI_ROOT')) {
 /** Lot : PC neufs du même client et du même bon de commande, PC d'un ticket de SAV, ou PC réunis à la main. */
 class PluginControledepartLot extends CommonDBTM implements DefaultSearchRequestInterface
 {
-    public static $rightname = 'plugin_controledepart';
+    public static string $rightname = 'plugin_controledepart';
 
-    public $dohistory = false;
+    public bool $dohistory = false;
 
     public static function getTypeName($nb = 0)
     {

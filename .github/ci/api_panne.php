@@ -9,7 +9,8 @@
 $glpi = rtrim($argv[1] ?? '', '/');
 chdir($glpi);
 require "$glpi/vendor/autoload.php";
-(new \Glpi\Kernel\Kernel())->boot();
+$kernel = new \Glpi\Kernel\Kernel(); // GLPI 12 le relit sous ce nom
+$kernel->boot();
 
 global $DB;
 $DB = new class extends DB {

@@ -13,9 +13,9 @@ if (!defined('GLPI_ROOT')) {
  */
 class PluginControledepartPassage extends CommonDBTM implements DefaultSearchRequestInterface
 {
-    public static $rightname = 'plugin_controledepart';
+    public static string $rightname = 'plugin_controledepart';
 
-    public $dohistory = false;
+    public bool $dohistory = false;
 
     /** Fiches en cours. Un numéro de série n'en a qu'une à la fois. */
     public const ACTIFS = ['en_preparation', 'controle', 'a_verifier', 'valide', 'refuse', 'force'];

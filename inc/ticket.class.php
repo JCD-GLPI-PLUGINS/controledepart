@@ -12,7 +12,7 @@ if (!defined('GLPI_ROOT')) {
  */
 class PluginControledepartTicket extends CommonGLPI
 {
-    public static $rightname = 'plugin_controledepart';
+    public static string $rightname = 'plugin_controledepart';
 
     /** Dernière solution refusée de la session, pour la remettre dans le formulaire. */
     private const SOLUTION = 'controledepart_solution';

@@ -2,7 +2,7 @@
 {% import 'components/form/fields_macros.html.twig' as fields %}
 {% import '@controledepart/macros.html.twig' as cd %}
 {% set bouton %}<div class="card-footer d-flex justify-content-end"><button type="submit" name="enregistrer" value="1" class="btn btn-primary"><i class="ti ti-device-floppy me-1" aria-hidden="true"></i>{{ _x('button', 'Save') }}</button></div>{% endset %}
-{% macro debut(action, section) %}<form method="post" action="{{ action }}" class="card mb-3" enctype="multipart/form-data" data-cd-envoi><input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="section" value="{{ section }}">{% endmacro %}
+{% macro debut(action, section) %}<form method="post" action="{{ action }}" class="card mb-3" enctype="multipart/form-data" data-cd-envoi><input type="hidden" name="section" value="{{ section }}">{% endmacro %}
 
 <div class="container-fluid" data-cd>
    <div class="row">
@@ -92,7 +92,7 @@
                   <summary class="card-header"><h3 class="card-title"><i class="ti ti-list-check me-2" aria-hidden="true"></i>{{ usages[liste.usage_liste] }}, {{ types_tous[liste.type_appareil]|lower }}</h3>
                      <span class="ms-auto text-muted">{{ _n('%d point', '%d points', liste.nb_actifs, 'controledepart')|format(liste.nb_actifs) }}{% if liste.nb_actifs > conseil %} <i class="ti ti-alert-triangle ms-1" aria-hidden="true"></i> {{ __('%d au plus conseillés', 'controledepart')|format(conseil) }}{% endif %}</span></summary>
                   <form method="post" action="{{ page }}" data-cd-envoi data-cd-rangs>
-                     <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="section" value="listes"><input type="hidden" name="listes_id" value="{{ liste.id }}">
+                     <input type="hidden" name="section" value="listes"><input type="hidden" name="listes_id" value="{{ liste.id }}">
                      <div class="table-responsive"><table class="table card-table table-vcenter">
                         <thead><tr><th>{{ __('Point à vérifier', 'controledepart') }}</th><th>{{ __('Obligatoire', 'controledepart') }}{{ cd.bulle(__('Un défaut sur un point obligatoire empêche le PC de partir.', 'controledepart')) }}</th><th>{{ __('Active') }}</th><th></th></tr></thead>
                         <tbody>{% for p in liste.points %}{{ _self.point(p, 'points[' ~ loop.index ~ ']') }}{% endfor %}</tbody>
@@ -118,7 +118,7 @@
 
          {% elseif section == 'motifs' %}
             <form method="post" action="{{ page }}" class="card mb-3" data-cd-envoi data-cd-rangs>
-               <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="section" value="motifs">
+               <input type="hidden" name="section" value="motifs">
                <div class="card-header"><h3 class="card-title"><i class="ti ti-circle-x me-2" aria-hidden="true"></i>{{ __('Motifs de refus', 'controledepart') }}</h3></div>
                <div class="table-responsive"><table class="table card-table table-vcenter">
                   <thead><tr><th>{{ __('Motif', 'controledepart') }}</th><th>{{ __('Précision obligatoire', 'controledepart') }}</th><th>{{ __('Active') }}</th><th></th></tr></thead>
@@ -190,10 +190,10 @@
                {% if cles is not empty %}<div class="table-responsive"><table class="table card-table table-vcenter">
                   <thead><tr><th>{{ __('Name') }}</th><th>{{ __('Outil', 'controledepart') }}</th><th>{{ __('Début de la clé', 'controledepart') }}</th><th>{{ __('Créée le', 'controledepart') }}</th><th>{{ __('Dernière utilisation', 'controledepart') }}</th><th></th></tr></thead>
                   <tbody>{% for c in cles %}<tr><td>{{ c.name }}</td><td>{{ types_cle[c.type] ?? c.type }}</td><td class="font-monospace">{{ c.cle_debut }}…</td><td>{{ c.date_creation|formatted_datetime }}</td><td>{{ c.date_dernier ? c.date_dernier|formatted_datetime : __('Jamais', 'controledepart') }}</td>
-                     <td class="text-end">{% if c.is_active %}<form method="post" action="{{ page }}" data-cd-confirmer="{{ __('Révoquer cette clé ? L\'outil ne pourra plus parler à GLPI.', 'controledepart') }}"><input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="section" value="liaisons"><button type="submit" class="btn btn-sm btn-outline-secondary" name="cle_revoquer" value="{{ c.id }}">{{ __('Révoquer', 'controledepart') }}</button></form>{% else %}<span class="badge bg-secondary-lt"><i class="ti ti-ban me-1" aria-hidden="true"></i>{{ __('Révoquée', 'controledepart') }}</span>{% endif %}</td></tr>{% endfor %}</tbody>
+                     <td class="text-end">{% if c.is_active %}<form method="post" action="{{ page }}" data-cd-confirmer="{{ __('Révoquer cette clé ? L\'outil ne pourra plus parler à GLPI.', 'controledepart') }}"><input type="hidden" name="section" value="liaisons"><button type="submit" class="btn btn-sm btn-outline-secondary" name="cle_revoquer" value="{{ c.id }}">{{ __('Révoquer', 'controledepart') }}</button></form>{% else %}<span class="badge bg-secondary-lt"><i class="ti ti-ban me-1" aria-hidden="true"></i>{{ __('Révoquée', 'controledepart') }}</span>{% endif %}</td></tr>{% endfor %}</tbody>
                </table></div>{% endif %}
                <form method="post" action="{{ page }}" class="card-body d-flex flex-wrap align-items-end gap-2" data-cd-envoi>
-                  <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="section" value="liaisons">
+                  <input type="hidden" name="section" value="liaisons">
                   <div><label class="form-label" for="cd_cle_nom">{{ __('Nom de la clé', 'controledepart') }}</label><input type="text" class="form-control" id="cd_cle_nom" name="cle_nom" maxlength="255" required placeholder="{{ __('Socle atelier', 'controledepart') }}"></div>
                   <div><label class="form-label" for="cd_cle_type">{{ __('Pour', 'controledepart') }}</label><select class="form-select" id="cd_cle_type" name="cle_type">{% for c, n in types_cle %}<option value="{{ c }}">{{ n }}</option>{% endfor %}</select></div>
                   <button type="submit" class="btn btn-primary" name="cle_creer" value="1"><i class="ti ti-plus me-1" aria-hidden="true"></i>{{ __('Créer une clé', 'controledepart') }}</button>

@@ -12,9 +12,9 @@ use Glpi\Http\SessionManager;
 use Glpi\Plugin\Hooks;
 
 define('PLUGIN_CONTROLEDEPART_VERSION', '1.0.0');
-define('PLUGIN_CONTROLEDEPART_MIN_GLPI', '11.0.0');
-// Borne exclue : GLPI 12 aura sa propre branche.
-define('PLUGIN_CONTROLEDEPART_MAX_GLPI', '12.0.0');
+define('PLUGIN_CONTROLEDEPART_MIN_GLPI', '12.0.0');
+// Borne exclue. GLPI 11 a sa propre branche.
+define('PLUGIN_CONTROLEDEPART_MAX_GLPI', '12.0.99');
 define('PLUGIN_CONTROLEDEPART_DIR', __DIR__);
 // À augmenter à chaque changement d'un fichier de public/ : sinon le navigateur garde l'ancien.
 define('PLUGIN_CONTROLEDEPART_ASSETS_REV', '1');
@@ -90,7 +90,7 @@ function plugin_version_controledepart(): array
         'homepage'     => '',
         'requirements' => [
             'glpi' => ['min' => PLUGIN_CONTROLEDEPART_MIN_GLPI, 'max' => PLUGIN_CONTROLEDEPART_MAX_GLPI],
-            'php'  => ['min' => '8.2.0'],
+            'php'  => ['min' => '8.3.0'],
         ],
     ];
 }

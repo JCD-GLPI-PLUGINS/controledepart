@@ -9,7 +9,7 @@ if (!defined('GLPI_ROOT')) {
  */
 class PluginControledepartHistorique extends CommonGLPI
 {
-    public static $rightname = 'plugin_controledepart';
+    public static string $rightname = 'plugin_controledepart';
 
     /** Nom affiché quand personne n'est connecté : outil relié, tâche automatique. */
     private static string $acteur = '';

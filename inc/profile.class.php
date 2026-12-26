@@ -10,7 +10,7 @@ if (!defined('GLPI_ROOT')) {
  */
 class PluginControledepartProfile extends Profile
 {
-    public static $rightname = 'profile';
+    public static string $rightname = 'profile';
 
     public static function getTypeName($nb = 0)
     {

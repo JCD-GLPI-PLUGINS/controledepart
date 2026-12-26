@@ -93,7 +93,7 @@ class PluginControledepartResponsable
 
         $table = PluginControledepartSchema::PREFIX . 'remplacants';
         $DB->beginTransaction();
-        $DB->delete($table, [1]);
+        $DB->delete($table, ['id' => ['>', 0]]);
         foreach ($people as $users_id => $end) {
             $DB->insert($table, ['users_id' => $users_id, 'date_fin' => $end]);
         }

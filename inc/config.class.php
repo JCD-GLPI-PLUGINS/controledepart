@@ -12,7 +12,7 @@ if (!defined('GLPI_ROOT')) {
  */
 class PluginControledepartConfig extends CommonGLPI
 {
-    public static $rightname = 'plugin_controledepart_config';
+    public static string $rightname = 'plugin_controledepart_config';
 
     public const CONTEXT = 'plugin:controledepart';
 
@@ -63,7 +63,7 @@ class PluginControledepartConfig extends CommonGLPI
         return self::webDir() . '/front/config.form.php' . ($section !== '' ? '?section=' . rawurlencode($section) : '');
     }
 
-    /** Adresse web du plugin (Plugin::getWebDir() disparaît en GLPI 12). */
+    /** Adresse web du plugin (Plugin::getWebDir() n'existe plus depuis GLPI 12). */
     public static function webDir(): string
     {
         global $CFG_GLPI;
@@ -411,7 +411,7 @@ class PluginControledepartConfig extends CommonGLPI
 
         $table = PluginControledepartSchema::PREFIX . 'exceptions';
         $DB->beginTransaction();
-        $DB->delete($table, [1]);
+        $DB->delete($table, ['id' => ['>', 0]]);
         foreach ($exceptions as $entities_id => $levels) {
             $DB->insert($table, ['entities_id' => $entities_id, 'niveau_neuf' => $levels['neuf'], 'niveau_sav' => $levels['sav']]);
         }

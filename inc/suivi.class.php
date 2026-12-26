@@ -10,7 +10,7 @@ if (!defined('GLPI_ROOT')) {
  */
 class PluginControledepartSuivi extends CommonGLPI
 {
-    public static $rightname = 'plugin_controledepart_suivi';
+    public static string $rightname = 'plugin_controledepart_suivi';
 
     public const PERIODES = [7, 30, 90, 365];
 

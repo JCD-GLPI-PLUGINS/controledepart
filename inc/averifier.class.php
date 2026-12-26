@@ -11,7 +11,7 @@ if (!defined('GLPI_ROOT')) {
  */
 class PluginControledepartAverifier extends CommonDBTM implements DefaultSearchRequestInterface
 {
-    public static $rightname = 'plugin_controledepart';
+    public static string $rightname = 'plugin_controledepart';
 
     public static function getTypeName($nb = 0)
     {

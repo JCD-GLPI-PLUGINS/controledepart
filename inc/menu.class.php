@@ -7,7 +7,7 @@ if (!defined('GLPI_ROOT')) {
 /** Menu « Gestion › Contrôle départ ». Absent tant que le niveau est « Rapport seul » partout. */
 class PluginControledepartMenu extends CommonGLPI
 {
-    public static $rightname = 'plugin_controledepart';
+    public static string $rightname = 'plugin_controledepart';
 
     public static function getTypeName($nb = 0)
     {

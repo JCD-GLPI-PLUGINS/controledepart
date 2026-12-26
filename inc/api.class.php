@@ -108,7 +108,7 @@ class PluginControledepartApi
         global $DB;
 
         $method  = self::APPELS[$appel];
-        $address = substr(hash('sha256', (string) Toolbox::getRemoteIpAddress()), 0, 32);
+        $address = substr(hash('sha256', (string) \Glpi\Toolbox\IPUtilities::getClientIP()), 0, 32);
         if ($_SERVER['REQUEST_METHOD'] !== $method) {
             self::compter('refus:' . $address, self::MAUVAISES);
             $headers['Allow'] = $method;

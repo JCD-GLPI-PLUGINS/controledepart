@@ -67,7 +67,6 @@
 
 {# Champs cachés d'une action. #}
 {% macro action(web, action, champs) %}
-   <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
    <input type="hidden" name="action" value="{{ action }}">
    {% for nom, valeur in champs %}<input type="hidden" name="{{ nom }}" value="{{ valeur }}">{% endfor %}
 {% endmacro %}

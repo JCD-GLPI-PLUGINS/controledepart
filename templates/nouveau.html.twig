@@ -45,7 +45,6 @@
       </form>
    {% else %}
       <form method="post" action="{{ web }}/front/passage.form.php" data-cd-controle data-cd-envoi data-cd-exclus="{{ exclus|join(' ') }}">
-         <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
          <input type="hidden" name="controler" value="1">
          <input type="hidden" name="etape" value="2">
          {% for nom, valeur in {'fiches_id': pc.fiche and not pc.conversion ? pc.fiche.id : 0, 'code': pc.conversion ? pc.code : v.code, 'sans_numero': v.sans_numero ? 1 : '', 'origine': pc.origine,
