@@ -7,7 +7,7 @@ permalink: /developpeur/
 
 # Documentation développeur
 
-Plugin GLPI 11, clé `controledepart`. Classes à l'ancienne (`inc/xxx.class.php`, `PluginControledepartXxx`), gabarits Twig,
+Plugin GLPI 11 et 12 (une branche pour chacun), clé `controledepart`. Classes à l'ancienne (`inc/xxx.class.php`, `PluginControledepartXxx`), gabarits Twig,
 aucune dépendance ajoutée.
 
 ## Où se trouve quoi

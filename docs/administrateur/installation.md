@@ -8,7 +8,7 @@ nav_order: 1
 
 ## Prérequis
 
-- GLPI 11.0. Aucun autre plugin n'est nécessaire.
+- GLPI 11.0 ou 12.0, avec le dossier prévu pour cette version. Aucun autre plugin n'est nécessaire.
 - Des notifications par mail qui partent déjà de GLPI.
 - La tâche automatique externe de GLPI (cron), pour le rappel des PC en attente.
 

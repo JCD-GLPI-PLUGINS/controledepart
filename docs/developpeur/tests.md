@@ -6,11 +6,11 @@ nav_order: 2
 
 # Tests
 
-La CI (`.github/workflows/ci.yml`) installe un vrai GLPI 11 sur une base jetable. Elle fait :
+La CI (`.github/workflows/ci.yml`) installe un vrai GLPI 12 sur une base jetable. Elle fait :
 
 | Étape | Fichier |
 |---|---|
-| Syntaxe, PHP 8.2 à 8.5 | `php -l` |
+| Syntaxe, PHP 8.3 à 8.5 | `php -l` |
 | Chargement de chaque classe | `.github/ci/load_classes.php` |
 | Parcours des pages et de leurs onglets, journal d'erreurs vide | `.github/ci/smoke.py` |
 | Règles du plugin | `.github/ci/test_moteur.php` |

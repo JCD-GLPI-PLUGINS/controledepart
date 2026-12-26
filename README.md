@@ -1,6 +1,6 @@
 # Contrôle départ
 
-Plugin pour GLPI 11. Aucun PC, neuf ou réparé, ne part sans avoir été vérifié.
+Plugin pour GLPI 11 et GLPI 12. Aucun PC, neuf ou réparé, ne part sans avoir été vérifié.
 
 - Le **technicien** scanne le PC et coche une courte liste de points.
 - Le **responsable** regarde le PC, puis valide ou refuse, avec un motif.
@@ -15,6 +15,9 @@ Le plugin marche seul. RP, Gestion, l'outil de déploiement Socle et un poste de
 | GLPI | Branche | Version |
 |---|---|---|
 | 11.0 | `GLPI_11` | 1.0.0 |
+| 12.0 | `GLPI_12` | 1.0.0 |
+
+Le dossier d'une version ne marche pas sur l'autre : prendre la bonne branche.
 
 ## Installation
 
