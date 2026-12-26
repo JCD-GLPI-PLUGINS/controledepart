@@ -716,4 +716,11 @@
 
    window.ControleDepart = Object.assign(window.ControleDepart || {}, { init: init, refus: refuse, refaire: again });
    init(document);
+   // Réglages : la carte qui vient d'être enregistrée se rouvre.
+   const page = document.querySelector('[data-cd-ouvrir]');
+   const target = page && document.getElementById(page.dataset.cdOuvrir || (/^#cd-[a-z]+(-\d+)?$/.test(location.hash) ? location.hash.slice(1) : ''));
+   if (target) {
+      target.open = true;
+      target.scrollIntoView();
+   }
 }());

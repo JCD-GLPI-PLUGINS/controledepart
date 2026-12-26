@@ -38,7 +38,7 @@ Les niveaux sont à 1 : rien n'a changé pour les techniciens, et le menu **Cont
 
 ## 2. Régler
 
-**Configuration → Plugins**, ligne « Contrôle départ », **Configurer**.
+**Configuration → Générale**, onglet **Contrôle départ**.
 
 | Réglage | Conseil |
 |---|---|
