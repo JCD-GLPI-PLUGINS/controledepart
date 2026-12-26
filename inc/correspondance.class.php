@@ -28,7 +28,7 @@ class PluginControledepartCorrespondance
         global $DB;
 
         // Comparé sans les majuscules, mais avec les accents : « rene » et « René » sont deux personnes.
-        $identifiant = mb_strtolower(trim((string) $identifiant), 'UTF-8');
+        $identifiant = mb_strtolower(PluginControledepartCode::texte($identifiant), 'UTF-8');
         if ($identifiant === '') {
             return 0;
         }

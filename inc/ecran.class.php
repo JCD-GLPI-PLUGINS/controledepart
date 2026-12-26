@@ -234,7 +234,7 @@ class PluginControledepartEcran
         global $DB;
 
         $data   = self::commun();
-        $text   = static fn(string $k, int $max = 255): string => is_scalar($in[$k] ?? null) ? mb_substr(trim((string) $in[$k]), 0, $max) : '';
+        $text   = static fn(string $k, int $max = 255): string => PluginControledepartCode::texte($in[$k] ?? '', $max);
         $values = [
             'fiches_id'   => (int) $text('fiches_id'),
             'code'        => $text('code'),

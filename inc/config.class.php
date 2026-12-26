@@ -363,7 +363,7 @@ class PluginControledepartConfig extends CommonGLPI
             case 'feuille':
                 self::set([
                     'feuille_active' => empty($post['feuille_active']) ? 0 : 1,
-                    'feuille_nom'    => mb_substr(trim((string) ($post['feuille_nom'] ?? '')), 0, 255),
+                    'feuille_nom'    => PluginControledepartCode::texte($post['feuille_nom'] ?? ''),
                 ]);
                 return PluginControledepartFeuille::enregistrerLogo($post);
         }

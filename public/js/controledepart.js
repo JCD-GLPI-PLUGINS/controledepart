@@ -167,6 +167,9 @@
       return boxes.length === 0 ? ids : boxes.filter((box) => box.checked && ids.includes(box.value)).map((box) => box.value);
    }
 
+   const ENDED = 'Votre session GLPI a expiré. Se reconnecter dans un autre onglet, puis recommencer.';
+
+   /** Rejeté : pas de réponse du serveur. `session` à vrai : il a répondu, mais il faut se reconnecter. */
    function call(card, action) {
       const form = card.closest('form');
       const data = action ? new FormData() : new URLSearchParams();
@@ -192,7 +195,16 @@
       // Rapport d'atelier : aucune signature n'attend, mieux vaut la réponse. Il n'a pas de file hors ligne.
       const clock = setTimeout(() => stop.abort(), action === 'demander' || (action && isWorkshop(card)) ? 30000 : PATIENCE);
       options.signal = stop.signal;
-      return fetch(url, options).then((response) => response.json()).finally(() => clearTimeout(clock));
+      return fetch(url, options).then((response) => {
+         if (response.status !== 401 && response.status !== 403) {
+            return response.json();
+         }
+         // Une page de GLPI à la place d'une réponse de la carte : c'est lui qui refuse, pas une panne du réseau.
+         return response.json().catch(() => ({})).then((answer) => answer && answer.ok !== undefined ? answer : { ok: false, session: true, message: ENDED });
+      }).then((answer) => {
+         card.cdSession = answer.session === true;
+         return answer;
+      }).finally(() => clearTimeout(clock));
    }
 
    /** Ferme ou rouvre la signature sans toucher au tracé ni aux champs. */
@@ -329,7 +341,17 @@
 
    function refreshCard(card) {
       const corrected = corrections(card.closest('form'));
-      return call(card, '').then((answer) => { if (answer.etat) { apply(card, answer.etat, corrected); } }, () => { /* sans réseau : l'écran reste tel quel */ });
+      const ended = card.cdSession;
+      return call(card, '').then((answer) => {
+         if (answer.etat) {
+            if (ended) {
+               fault(card, '');
+            }
+            apply(card, answer.etat, corrected);
+         } else if (answer.session && !ended) {
+            fault(card, answer.message); // une seule fois : la personne écrit peut-être
+         }
+      }, () => { /* sans réseau : l'écran reste tel quel */ });
    }
 
    /** @returns {Promise<boolean|null>} vrai : fait ; null : refusé, la carte dit pourquoi ; faux : pas de réponse, ou panne */
@@ -395,6 +417,9 @@
       const answered = $all(card, '[data-cd-pc] input[type="radio"]:checked').some((input) => !input.closest('fieldset[disabled]'));
       const first = !isWorkshop(card) && answered ? ask(card, 'demander', null) : Promise.resolve(true);
       return first.then((saved) => {
+         if (saved === null && card.cdSession) {
+            return false; // la phrase est déjà dans la carte
+         }
          if (saved === null && card.dataset.cdFerme !== '1' && !card.cdSansControle) {
             // La signature est libre, mais ces réponses ne sont pas enregistrées : la personne le sait avant d'envoyer.
             card.cdSansControle = true;

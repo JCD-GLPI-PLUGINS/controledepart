@@ -22,11 +22,11 @@ $parties = [];
 
 // ---- Codes ------------------------------------------------------------------------------------------------------
 
-$parties['codes'] = static function () use ($num, $neuf, $client, $autre, $niveaux, $login, $DB): void {
+$parties['codes'] = static function () use ($num, $neuf, $client, $autre, $niveaux, $login, $lire, $DB): void {
     Essais::egal('5CG-0001', Code::nettoyer(" 5cg-0001\u{200B}\r\n"), 'majuscules, espaces et invisibles retirés, tirets gardés');
     Essais::egal('ABC1', Code::nettoyer("ab\u{00A0}c1"), 'espace insécable');
     Essais::egal('', Code::nettoyer(['x']), 'un tableau n\'est pas un code');
-    foreach (['', '  ', 'abc', '0000000', 'To be filled by O.E.M.', 'TO BE FILLED BY OEM', 'default string', 'N/A', 'Not Applicable', '123456789', 'System Serial Number', 'oem', 'None'] as $bidon) {
+    foreach (['', '  ', 'abc', '0000000', 'To be filled by O.E.M.', 'TO BE FILLED BY OEM', 'default string', 'N/A', 'Not Applicable', '123456789', 'System Serial Number', 'oem', 'None', 'NULL', 'null'] as $bidon) {
         Essais::vrai(Code::estBidon($bidon), "« $bidon » est un faux numéro");
     }
     foreach (['5CG0000EX1', 'G-000123', 'S-7K2F-000123', 'A1B2'] as $bon) {
@@ -55,6 +55,16 @@ $parties['codes'] = static function () use ($num, $neuf, $client, $autre, $nivea
     $svg = Code::codeBarres($i['code']);
     Essais::vrai(str_starts_with($svg, '<svg') && substr_count($svg, '<rect') > 30, 'code-barres dessiné');
     Essais::egal(1, countElementsInTable(Fiche::getTable(), ['code_actif' => $a['code']]), 'une seule fiche active');
+
+    // GLPI confond le mot « NULL » avec une absence de valeur : une fiche terminée n'a plus de numéro actif.
+    $f = $neuf($num('N'), $client, ['marque' => 'NULL', 'modele' => ' null ', 'commande' => 'Null']);
+    Essais::egal(['', '', ''], [$f['marque'], $f['modele'], $f['commande']], 'marque, modèle et commande « NULL » : vides');
+    $login('responsable.a');
+    Moteur::clore((int) $f['id'], 'PC gardé');
+    Essais::refuse(static fn() => Moteur::clore((int) $a['id'], 'null'), 'fermer pour le motif « null »', 'pourquoi');
+    $login('technicien.a');
+    Essais::egal([null, null], [$lire($f)['code_actif'], Moteur::ficheActive('NULL')], 'numéro « NULL » : aucune fiche trouvée, même s\'il y en a de terminées');
+    Essais::egal(['', 'NULLE PART', 'ab'], [Code::texte(" null\n"), Code::texte(' NULLE PART '), Code::texte('abc', 2)], 'texte tapé');
     try {
         $DB->insert(Fiche::getTable(), ['code' => $a['code'], 'code_actif' => $a['code']]);
         Essais::vrai(false, 'la base refuse une deuxième fiche active');
