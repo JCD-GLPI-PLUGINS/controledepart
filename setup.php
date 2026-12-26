@@ -90,7 +90,7 @@ function plugin_version_controledepart(): array
         'version'      => PLUGIN_CONTROLEDEPART_VERSION,
         'author'       => 'REINERT Joris',
         'license'      => 'GPLv3+',
-        'homepage'     => '',
+        'homepage'     => 'https://jcd-glpi-plugins.github.io/controledepart/',
         'requirements' => [
             'glpi' => ['min' => PLUGIN_CONTROLEDEPART_MIN_GLPI, 'max' => PLUGIN_CONTROLEDEPART_MAX_GLPI],
             'php'  => ['min' => '8.2.0'],
